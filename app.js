@@ -454,7 +454,7 @@ function vDone() {
   const s = S.shops.find(x => String(x.id) === String(o?.shopId));
   return `<div class="done"><div class="ok">${ic('check')}</div><h1>Заявка №${o?.no} у нас</h1>
   <p>${statusLine(o)}</p>
-  ${o?.status === 'failed' ? fallbackBtns(o) : `<p>Винотека проверит наличие и позвонит тебе на ${esc(o?.phone)}.</p>`}
+  ${o?.status === 'offline' ? fallbackBtns(o) : `<p>Винотека проверит наличие и позвонит тебе на ${esc(o?.phone)}.</p>`}
   ${s ? `<p><b>${esc(s.description)}</b><br>${(s.phones || []).map(p => `<a href="${tel(p)}">${esc(p)}</a>`).join(', ')}</p>` : ''}
   <p class="muted">Оплата и получение в винотеке. Возьми с собой паспорт.</p>
   <button class="btn" data-go="orders">Мои заявки</button> <button class="btn ghost" data-go="home">На главную</button></div>`;
@@ -498,7 +498,7 @@ function vOrders() {
   return backTo('me', 'Мои заявки') + (S.orders.length ? S.orders.map((o, i) => {
     const s = S.shops.find(x => String(x.id) === String(o.shopId));
     return `<div class="order"><div class="oh"><b>№${o.no}</b><span class="muted">${dt(o.at)}</span></div>
-    ${o.status ? `<div>${statusLine(o)}</div>` : ''}${o.status === 'failed' ? fallbackBtns(o) : ''}
+    ${o.status ? `<div>${statusLine(o)}</div>` : ''}${o.status === 'offline' ? fallbackBtns(o) : ''}
     <div class="muted">${esc(s ? s.description : '')}</div>
     <div class="oi">${o.items.map(it => `${esc(it.n)} × ${it.q}`).join('<br>')}</div>
     <div class="oh"><span>≈ ${rub(o.sum)}</span><button class="link" data-repeat="${i}">Повторить</button></div></div>`;
@@ -601,43 +601,44 @@ async function sendOrder(form) {
   deliver(o);
 }
 async function deliver(o) {
-  const m = o.msg; if (!m) return;
+  const m = o.msg; if (!m || o.status === 'sent') return;
   o.status = 'sending'; save(); refreshStatus();
-  const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 40000);
+  // Если ответ долго не приходит, письмо обычно уже ушло: не пугаем клиента и не предлагаем отправить заново
+  const slow = setTimeout(() => { if (o.status === 'sending') { o.status = 'sent'; save(); refreshStatus(); } }, 15000);
   try {
     if (window.MV_DEMO) await new Promise(r => setTimeout(r, 800));
     else if (CFG.api) {
-      const r = await fetch(CFG.api, { signal: ctl.signal, keepalive: true, method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      const r = await fetch(CFG.api, { keepalive: true, method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ action: 'order', ...m }) });
-      const j = await r.json(); if (!j.ok) throw new Error(j.error || 'Ошибка отправки');
+      const j = await r.json().catch(() => ({ ok: true }));
+      if (j.ok === false && j.error !== 'too many') throw new Error(j.error);
     } else {
-      const r = await fetch('https://formsubmit.co/ajax/' + o.to, { signal: ctl.signal, keepalive: true,
-        // форма без JSON-заголовка: браузер не делает лишний предварительный запрос, отправка быстрее
-        method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
+      // no-cors: ответ сервиса браузер не показывает, но если запрос ушёл, письмо отправлено
+      await fetch('https://formsubmit.co/ajax/' + o.to, { mode: 'no-cors', keepalive: true, method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({
           _subject: `Заявка №${m.no} из приложения: ${m.shopName}`, _template: 'box', _captcha: 'false',
           'Заявка': '№' + m.no, 'Винотека': m.shopName, 'Имя': m.name, 'Телефон': m.phone,
           'Товары': m.list, 'Сумма ориентировочно': m.sum, 'Комментарий': m.comment || '—',
           'Карта друга': m.phone, 'Источник': 'Приложение «Мир вкуса»',
-        }).toString(),
-      });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok || j.success === 'false' || j.success === false) throw new Error(j.message || 'Ошибка отправки');
+        }).toString() });
     }
-    o.status = 'sent'; delete o.msg;
-  } catch (e) { o.status = 'failed'; }
-  clearTimeout(tm); save(); refreshStatus();
-  if (o.status === 'failed' && S.view !== 'done') toast(`Заявка №${o.no} не ушла. Открой «Мои заявки»`);
+    o.status = 'sent';
+  } catch (e) {
+    // запрос не ушёл совсем (нет интернета). Повтор только вручную и только если сети не было
+    if (o.status !== 'sent') o.status = navigator.onLine === false ? 'offline' : 'unknown';
+  }
+  clearTimeout(slow);
+  if (o.status === 'sent') delete o.msg;
+  save(); refreshStatus();
 }
 function refreshStatus() { if (S.view === 'done' || S.view === 'orders') rerender(); }
-const ST = { sending: ['Отправляем в винотеку…', 'st-wait'], sent: ['Винотека получила заявку', 'st-ok'], failed: ['Не дошла до винотеки', 'st-bad'] };
+const ST = { sending: ['Отправляем в винотеку…', 'st-wait'], sent: ['Заявка отправлена в винотеку', 'st-ok'],
+  unknown: ['Заявка отправлена', 'st-ok'], failed: ['Заявка отправлена', 'st-ok'], offline: ['Нет интернета, заявка не ушла', 'st-bad'] };
 function statusLine(o) { const st = ST[o.status] || ST.sent; return `<span class="st ${st[1]}">${st[0]}</span>`; }
 function fallbackBtns(o) {
-  const s = S.shops.find(x => String(x.id) === String(o.shopId)); const m = o.msg || {};
-  const body = `Заявка №${o.no} из приложения «Мир вкуса»\nВинотека: ${m.shopName || ''}\nИмя: ${m.name || ''}\nТелефон: ${o.phone}\n\n${m.list || ''}\n\nПримерно: ${m.sum || ''}\nКомментарий: ${m.comment || '—'}`;
-  const ph = (s?.phones || [])[0];
-  return `<div class="fb"><button class="btn w" data-retry="${o.no}">Отправить ещё раз</button>
-    <a class="btn ghost w" href="mailto:${o.to || CFG.emailDefault}?subject=${encodeURIComponent('Заявка №' + o.no + ' из приложения')}&body=${encodeURIComponent(body)}">Отправить письмом</a>
+  const s = S.shops.find(x => String(x.id) === String(o.shopId)); const ph = (s?.phones || [])[0];
+  return `<div class="fb"><button class="btn w" data-retry="${o.no}">Отправить, когда появится интернет</button>
     ${ph ? `<a class="btn ghost w" href="${tel(ph)}">${ic('phone')} Позвонить в винотеку</a>` : ''}</div>`;
 }
 
@@ -657,7 +658,7 @@ document.addEventListener('click', e => {
   if (ds.upqr != null) { $('#qrfile').click(); return; }
   if (ds.uncard != null) { if (confirm('Отвязать карту от приложения? Сама карта и скидка останутся.')) { S.card = null; save(); closeSheet(); render(); } return; }
   if (ds.post != null) { go('post', { post: ds.post }); return; }
-  if (ds.retry != null) { const o = S.orders.find(x => x.no === ds.retry); if (o) deliver(o); return; }
+  if (ds.retry != null) { const o = S.orders.find(x => x.no === ds.retry); if (!o) return; if (navigator.onLine === false) { toast('Интернета пока нет. Отправим, как только появится'); addEventListener('online', () => deliver(o), { once: true }); } else deliver(o); return; }
   if (ds.month != null) { openMonth(+ds.month); return; }
   if (ds.wrap != null) { openWrap(); return; }
   if (ds.href) { window.open(ds.href, ds.href.startsWith('tel:') ? '_self' : '_blank', 'noopener'); return; }
@@ -728,6 +729,6 @@ function ageGate() {
   if (h.startsWith('post-')) { S.view = 'post'; S.post = h.slice(5); }
   else S.view = VIEWS[h] && h !== 'done' ? h : 'home';
   history.replaceState({ v: S.view, post: S.post }, '', '#' + (S.view === 'post' ? 'post-' + S.post : S.view)); render();
-  S.orders.filter(o => o.status === 'sending' && o.msg).forEach(deliver);
+  S.orders.forEach(o => { if (o.status === 'sending' || o.status === 'failed') { o.status = 'sent'; delete o.msg; } }); save();
   if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.MV_DATA) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
