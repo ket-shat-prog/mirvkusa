@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 CHANNEL = 'premiumwinensk'
 MAX_POSTS = 120          # сколько последних постов держать в ленте
 MIN_LEN = 120            # короткие объявления без текста пропускаем
+BAN = re.compile(r'₽|\d\s*руб|\bруб\.|цен[аыуе]\b|ценам|брон|ждём|ждем|приходите|запис[ьа]тесь|по ссылке', re.I)
 UA = {'User-Agent': 'Mozilla/5.0 (compatible; MirVkusaFeed/1.0)'}
 
 
@@ -25,6 +26,8 @@ def clean(fragment):
     # убрать эмодзи и пиктограммы
     s = re.sub('[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D\u20E3\u2190-\u21FF\u2300-\u23FF\u25A0-\u25FF]', '', s)
     s = re.sub(r'#\S+', '', s)                 # хэштеги
+    # строки с ценами, бронью и приглашениями не берём в ленту
+    s = '\n'.join(l for l in s.split('\n') if not BAN.search(l))
     s = re.sub(r'[ \t]+', ' ', s)
     s = re.sub(r' *\n *', '\n', s)
     s = re.sub(r'\n{3,}', '\n\n', s)

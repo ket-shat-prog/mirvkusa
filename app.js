@@ -131,26 +131,27 @@ function go(v, opt = {}) { Object.assign(S, opt); S.view = v; history.pushState(
 function rerender() { const y = window.scrollY; render(false); window.scrollTo(0, y); }
 
 // ---------- Карта друга ----------
+const cardCode = () => S.user?.phone ? '7' + S.user.phone.replace(/\D/g, '').slice(-10) : null;
 function loyaltyCard() {
-  const c = S.card, u = S.user;
+  const code = cardCode(), c = code && { code }, u = S.user;
   return `<div class="lc" data-card>
     <div class="lt"><span class="brand">МИР ВКУСА</span><span class="lvl">Карта друга</span></div>
     <div class="lb">
       ${c ? `<div class="qrbox">${qrSvg(c.code)}</div>` : `<div class="qrbox empty">Здесь будет твой QR-код</div>`}
       <div class="lr">
         <div class="pct">3–10%<small>скидка</small></div>
-        ${c ? `<div class="nm">${esc(u?.name || 'Твоя карта')}</div>${c.code.length <= 20 ? `<div class="no">№ ${esc(c.code)}</div>` : ''}`
-      : `<div class="nm2">в любой винотеке сети</div><span class="cta">Подключить карту</span>`}
+        ${c ? `<div class="nm">${esc(u?.name || 'Твоя карта')}</div><div class="no">по номеру ${esc(u.phone)}</div>`
+      : `<div class="nm2">в любой винотеке сети</div><span class="cta">Войти по номеру</span>`}
       </div>
     </div>
-    <div class="hint">${c ? 'Нажми, чтобы показать код на кассе' : 'QR берём из бота «Мир вкуса» в Телеграме'}</div>
+    <div class="hint">${c ? 'Нажми, чтобы показать код на кассе' : 'QR появится, как только войдёшь по номеру телефона'}</div>
   </div>`;
 }
 function openQR() {
   const el = $('#qrfull');
   el.innerHTML = `<button class="x" data-qrclose aria-label="Закрыть">${ic('x')}</button>
-    <h2>Карта друга</h2><div class="big">${qrSvg(S.card.code)}</div>
-    <p class="muted" style="text-align:center;margin:0">${[S.user?.name && esc(S.user.name), S.card.code.length <= 20 && '№ ' + esc(S.card.code)].filter(Boolean).join(' · ')}</p>
+    <h2>Карта друга</h2><div class="big">${qrSvg(cardCode())}</div>
+    <p class="muted" style="text-align:center;margin:0">${esc(S.user.name)} · ${esc(S.user.phone)}</p>
     <p class="muted" style="display:flex;gap:8px;align-items:center;font-size:13px;margin:0">${ic('sun')} Прибавь яркость, так код считается быстрее</p>
     <button class="btn ghost" data-qrclose>Готово</button>`;
   el.classList.add('on');
@@ -298,7 +299,7 @@ function vCart() {
   <div class="lines">${items.map(([x, q]) => `<div class="line">
     <img src="${img(x.i)}" alt="" data-open="${x._i}"><div class="ln"><div>${esc(x.n)}</div><b>${rub(x.p)}</b>${x.pv ? ` <span class="kc">${rub(x.pv)} по карте</span>` : ''}</div>
     <div class="qty"><button data-q="${x._i}" data-d="-1" aria-label="Меньше">−</button><span>${q}</span><button data-q="${x._i}" data-d="1" aria-label="Больше">+</button></div></div>`).join('')}</div>
-  <div class="sum">Примерно <b>${rub(cartSum())}</b>${cartSumCard() < cartSum() ? `<span class="kc2">по карте друга ${rub(cartSumCard())}</span>` : ''}<small>Точную цену и наличие подтвердит винотека${S.card ? '. Карту покажешь на кассе' : ''}</small></div>
+  <div class="sum">Примерно <b>${rub(cartSum())}</b>${cartSumCard() < cartSum() ? `<span class="kc2">по карте друга ${rub(cartSumCard())}</span>` : ''}<small>Точную цену и наличие подтвердит винотека${cardCode() ? '. Карту покажешь на кассе' : ''}</small></div>
   <form id="ck" class="form">
     <h3>Где заберёшь</h3>
     <select name="city" required><option value="">Город</option>${cities().map(c => `<option ${c === city ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
@@ -329,15 +330,15 @@ function vMe() {
   const u = S.user;
   const shop = u && S.shops.find(s => String(s.id) === String(u.shopId));
   const head = u ? `<div class="prof"><div class="ava">${esc((u.name || '?')[0].toUpperCase())}</div><div><b>${esc(u.name)}</b><small>${esc(u.phone)}${u.city ? ' · ' + esc(u.city) : ''}</small></div></div>`
-    : `<div class="card-in"><h3 style="margin-top:0">Давай знакомиться</h3><p class="muted" style="margin:0 0 12px">Войди по номеру телефона: запомним контакты, любимую винотеку и историю заявок. Без СМС и паролей.</p>
+    : `<div class="card-in"><h3 style="margin-top:0">Давай знакомиться</h3><p class="muted" style="margin:0 0 12px">Войди по номеру телефона: появится карта друга со скидкой до 10%, а мы запомним контакты, любимую винотеку и заявки. Без СМС и паролей.</p>
       <form id="login" class="form">
         <input name="name" placeholder="Как тебя зовут" autocomplete="name" required>
         <input name="phone" type="tel" placeholder="+7 (___) ___-__-__" autocomplete="tel" required>
         <select name="city" required><option value="">Твой город</option>${cities().map(c => `<option>${esc(c)}</option>`).join('')}</select>
         <button class="btn" type="submit">Войти</button></form></div>`;
-  const cardPlate = S.card
-    ? `<button class="plate wide red" data-card><span class="mini">${qrSvg(S.card.code)}</span><span><b>Карта друга</b><small>Нажми, чтобы показать QR на кассе</small></span></button>`
-    : plate('qr', 'Подключить карту друга', 'Скидка от 3 до 10%', 'data-card', 'wide red');
+  const cardPlate = cardCode()
+    ? `<button class="plate wide red" data-card><span class="mini">${qrSvg(cardCode())}</span><span><b>Карта друга</b><small>Нажми, чтобы показать QR на кассе</small></span></button>`
+    : '';
   return `<h1 class="ttl">Кабинет</h1>${head}
   <div class="plates">
     ${cardPlate}
@@ -381,7 +382,7 @@ function vLevels() {
   return backTo('me', 'Уровни скидки') + `<p class="sub">Чем чаще заходишь, тем приятнее чек. Покупки суммируются по карте друга во всех винотеках сети.</p>
   <div class="lvls">${LEVELS.map(l => `<div class="lv"><div class="lp">${l.p}%</div><div><b>${l.n}</b><small>${l.t}</small></div></div>`).join('')}</div>
   <p class="muted" style="font-size:13px;margin-top:14px">Скидка работает при оплате в винотеке. Свой уровень и сумму покупок можно уточнить в боте или у кассира.</p>
-  ${S.card ? '' : `<button class="btn w" data-card style="margin-top:6px">Подключить карту</button>`}`;
+  ${cardCode() ? '' : `<button class="btn w" data-go="me" style="margin-top:6px">Войти по номеру</button>`}`;
 }
 function vShops() {
   const byCity = {}; S.shops.forEach(s => (byCity[cityOf(s)] ||= []).push(s));
@@ -458,7 +459,7 @@ async function sendOrder(form) {
         _subject: `Заявка №${no} из приложения: ${shop.description}`, _template: 'box', _captcha: 'false',
         'Заявка': '№' + no, 'Винотека': shop.description, 'Имя': fd.get('name'), 'Телефон': phone,
         'Товары': list, 'Сумма ориентировочно': rub(cartSum()) + (cartSumCard() < cartSum() ? ` (по карте ${rub(cartSumCard())})` : ''), 'Комментарий': fd.get('comment') || '—',
-        'Карта друга': S.card ? S.card.code : 'не подключена',
+        'Карта друга': phone,
         'Источник': 'Приложение «Мир вкуса»',
       }),
     });
@@ -484,7 +485,7 @@ document.addEventListener('click', e => {
   if (ds.fav != null) { const u = S.cat[+ds.fav].u; const on = !S.fav.includes(u); S.fav = on ? [u, ...S.fav] : S.fav.filter(v => v !== u); save(); openProduct(+ds.fav); toast(on ? 'Сохранили в избранное' : 'Убрали из избранного'); return; }
   if (ds.close != null) { closeSheet(); return; }
   if (ds.open != null) { openProduct(+ds.open); return; }
-  if (ds.card != null) { S.card ? openQR() : cardSetup(); return; }
+  if (ds.card != null) { if (cardCode()) openQR(); else { toast('Войди по номеру телефона, и карта появится'); go('me'); } return; }
   if (ds.qrclose != null) { $('#qrfull').classList.remove('on'); return; }
   if (ds.upqr != null) { $('#qrfile').click(); return; }
   if (ds.uncard != null) { if (confirm('Отвязать карту от приложения? Сама карта и скидка останутся.')) { S.card = null; save(); closeSheet(); render(); } return; }
