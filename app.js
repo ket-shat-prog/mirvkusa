@@ -453,7 +453,8 @@ function vDone() {
   const o = S.orders[0];
   const s = S.shops.find(x => String(x.id) === String(o?.shopId));
   return `<div class="done"><div class="ok">${ic('check')}</div><h1>Заявка №${o?.no} у нас</h1>
-  <p>Винотека проверит наличие и позвонит тебе на ${esc(o?.phone)}.</p>
+  <p>${statusLine(o)}</p>
+  ${o?.status === 'failed' ? fallbackBtns(o) : `<p>Винотека проверит наличие и позвонит тебе на ${esc(o?.phone)}.</p>`}
   ${s ? `<p><b>${esc(s.description)}</b><br>${(s.phones || []).map(p => `<a href="${tel(p)}">${esc(p)}</a>`).join(', ')}</p>` : ''}
   <p class="muted">Оплата и получение в винотеке. Возьми с собой паспорт.</p>
   <button class="btn" data-go="orders">Мои заявки</button> <button class="btn ghost" data-go="home">На главную</button></div>`;
@@ -497,6 +498,7 @@ function vOrders() {
   return backTo('me', 'Мои заявки') + (S.orders.length ? S.orders.map((o, i) => {
     const s = S.shops.find(x => String(x.id) === String(o.shopId));
     return `<div class="order"><div class="oh"><b>№${o.no}</b><span class="muted">${dt(o.at)}</span></div>
+    ${o.status ? `<div>${statusLine(o)}</div>` : ''}${o.status === 'failed' ? fallbackBtns(o) : ''}
     <div class="muted">${esc(s ? s.description : '')}</div>
     <div class="oi">${o.items.map(it => `${esc(it.n)} × ${it.q}`).join('<br>')}</div>
     <div class="oh"><span>≈ ${rub(o.sum)}</span><button class="link" data-repeat="${i}">Повторить</button></div></div>`;
@@ -586,57 +588,62 @@ async function sendOrder(form) {
   const shop = S.shops.find(s => String(s.id) === String(shopId));
   const items = Object.entries(S.cart).map(([u, q]) => ({ u, q, n: S.byU[u].n, a: S.byU[u].a, p: S.byU[u].p, pv: S.byU[u].pv }));
   const no = String(Date.now()).slice(-6);
-  const to = CFG.emailByShop[shopId] || CFG.emailDefault;
   const list = items.map((it, k) => `${k + 1}. ${it.n} (арт. ${it.a}) × ${it.q} — ${rub(it.p * it.q)}${it.pv ? ` (по карте ${rub(it.pv * it.q)})` : ''}`).join('\n');
-  const btn = $('#send'); btn.disabled = true; btn.textContent = 'Отправляем…';
-  const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 25000);
-  if (window.MV_DEMO) { await new Promise(r => setTimeout(r, 600)); toast('Демо-режим: письмо не отправлено'); } else try {
-    if (CFG.api) {
-      const r = await fetch(CFG.api, { signal: ctl.signal, method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({
-        action: 'order', no, shopId, shopName: shop.description, name: fd.get('name'), phone, comment: fd.get('comment') || '',
-        sum: rub(cartSum()) + (cartSumCard() < cartSum() ? ` (по карте ${rub(cartSumCard())})` : ''),
-        items: items.map(it => ({ n: it.n, a: it.a, q: it.q, s: rub(it.p * it.q) + (it.pv ? ` (по карте ${rub(it.pv * it.q)})` : '') })),
-      }) });
+  const sumTxt = rub(cartSum()) + (cartSumCard() < cartSum() ? ` (по карте ${rub(cartSumCard())})` : '');
+  const o = { no, at: Date.now(), shopId, phone, items, sum: cartSum(), status: 'sending',
+    to: CFG.emailByShop[shopId] || CFG.emailDefault,
+    msg: { no, shopId, shopName: shop.description, name: fd.get('name'), phone, comment: fd.get('comment') || '', list, sum: sumTxt,
+      items: items.map(it => ({ n: it.n, a: it.a, q: it.q, s: rub(it.p * it.q) + (it.pv ? ` (по карте ${rub(it.pv * it.q)})` : '') })) } };
+  // экран подтверждения сразу, письмо уходит в фоне
+  S.orders.unshift(o);
+  S.user = { ...(S.user || {}), name: fd.get('name'), phone, city: fd.get('city'), shopId: (S.user && S.user.shopId) || shopId };
+  S.cart = {}; S.ckShop = null; save(); go('done');
+  deliver(o);
+}
+async function deliver(o) {
+  const m = o.msg; if (!m) return;
+  o.status = 'sending'; save(); refreshStatus();
+  const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 40000);
+  try {
+    if (window.MV_DEMO) await new Promise(r => setTimeout(r, 800));
+    else if (CFG.api) {
+      const r = await fetch(CFG.api, { signal: ctl.signal, keepalive: true, method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'order', ...m }) });
       const j = await r.json(); if (!j.ok) throw new Error(j.error || 'Ошибка отправки');
     } else {
-      const r = await fetch('https://formsubmit.co/ajax/' + to, { signal: ctl.signal,
-        method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({
-          _subject: `Заявка №${no} из приложения: ${shop.description}`, _template: 'box', _captcha: 'false',
-          'Заявка': '№' + no, 'Винотека': shop.description, 'Имя': fd.get('name'), 'Телефон': phone,
-          'Товары': list, 'Сумма ориентировочно': rub(cartSum()) + (cartSumCard() < cartSum() ? ` (по карте ${rub(cartSumCard())})` : ''),
-          'Комментарий': fd.get('comment') || '—', 'Карта друга': phone, 'Источник': 'Приложение «Мир вкуса»',
-        }),
+      const r = await fetch('https://formsubmit.co/ajax/' + o.to, { signal: ctl.signal, keepalive: true,
+        // форма без JSON-заголовка: браузер не делает лишний предварительный запрос, отправка быстрее
+        method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          _subject: `Заявка №${m.no} из приложения: ${m.shopName}`, _template: 'box', _captcha: 'false',
+          'Заявка': '№' + m.no, 'Винотека': m.shopName, 'Имя': m.name, 'Телефон': m.phone,
+          'Товары': m.list, 'Сумма ориентировочно': m.sum, 'Комментарий': m.comment || '—',
+          'Карта друга': m.phone, 'Источник': 'Приложение «Мир вкуса»',
+        }).toString(),
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || j.success === 'false' || j.success === false) throw new Error(j.message || 'Ошибка отправки');
     }
-  } catch (e) {
-    btn.disabled = false; btn.textContent = 'Отправить заявку';
-    clearTimeout(tm); sendFallback({ no, shop, to, phone, name: fd.get('name'), list, comment: fd.get('comment') }); return;
-  }
-  clearTimeout(tm);
-  S.orders.unshift({ no, at: Date.now(), shopId, phone, items, sum: cartSum() });
-  S.user = { ...(S.user || {}), name: fd.get('name'), phone, city: fd.get('city'), shopId: (S.user && S.user.shopId) || shopId };
-  S.cart = {}; S.ckShop = null; save(); go('done');
+    o.status = 'sent'; delete o.msg;
+  } catch (e) { o.status = 'failed'; }
+  clearTimeout(tm); save(); refreshStatus();
+  if (o.status === 'failed' && S.view !== 'done') toast(`Заявка №${o.no} не ушла. Открой «Мои заявки»`);
 }
-
-// Если сервис писем недоступен: письмо из почты телефона или звонок, чтобы заявка не потерялась
-function sendFallback(o) {
-  const body = `Заявка №${o.no} из приложения «Мир вкуса»\nВинотека: ${o.shop.description}\nИмя: ${o.name}\nТелефон: ${o.phone}\n\n${o.list}\n\nПримерно: ${rub(cartSum())}\nКомментарий: ${o.comment || '—'}`;
-  const mail = `mailto:${o.to}?subject=${encodeURIComponent('Заявка №' + o.no + ' из приложения')}&body=${encodeURIComponent(body)}`;
-  const ph = (o.shop.phones || [])[0];
-  openSheet(`<h2 class="disp">Не получилось отправить</h2>
-    <p class="muted">Сервис заявок сейчас не ответил. Отправь заявку письмом, оно уже заполнено, или позвони в винотеку.</p>
-    <div class="form" style="margin-top:14px">
-      <a class="btn w" href="${mail}" data-mailsent>Отправить письмом</a>
-      ${ph ? `<a class="btn ghost w" href="${tel(ph)}">${ic('phone')} Позвонить: ${esc(ph)}</a>` : ''}
-    </div>`);
+function refreshStatus() { if (S.view === 'done' || S.view === 'orders') rerender(); }
+const ST = { sending: ['Отправляем в винотеку…', 'st-wait'], sent: ['Винотека получила заявку', 'st-ok'], failed: ['Не дошла до винотеки', 'st-bad'] };
+function statusLine(o) { const st = ST[o.status] || ST.sent; return `<span class="st ${st[1]}">${st[0]}</span>`; }
+function fallbackBtns(o) {
+  const s = S.shops.find(x => String(x.id) === String(o.shopId)); const m = o.msg || {};
+  const body = `Заявка №${o.no} из приложения «Мир вкуса»\nВинотека: ${m.shopName || ''}\nИмя: ${m.name || ''}\nТелефон: ${o.phone}\n\n${m.list || ''}\n\nПримерно: ${m.sum || ''}\nКомментарий: ${m.comment || '—'}`;
+  const ph = (s?.phones || [])[0];
+  return `<div class="fb"><button class="btn w" data-retry="${o.no}">Отправить ещё раз</button>
+    <a class="btn ghost w" href="mailto:${o.to || CFG.emailDefault}?subject=${encodeURIComponent('Заявка №' + o.no + ' из приложения')}&body=${encodeURIComponent(body)}">Отправить письмом</a>
+    ${ph ? `<a class="btn ghost w" href="${tel(ph)}">${ic('phone')} Позвонить в винотеку</a>` : ''}</div>`;
 }
 
 // ---------- События ----------
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-add],[data-open],[data-cat],[data-go],[data-q],[data-fav],[data-close],[data-more],[data-fmore],[data-repeat],[data-logout],[data-myshop],[data-install],[data-card],[data-qrclose],[data-upqr],[data-uncard],[data-post],[data-href],[data-month],[data-wrap],#sheetwrap');
+  const t = e.target.closest('[data-add],[data-open],[data-cat],[data-go],[data-q],[data-fav],[data-close],[data-more],[data-fmore],[data-repeat],[data-logout],[data-myshop],[data-install],[data-card],[data-qrclose],[data-upqr],[data-uncard],[data-post],[data-href],[data-month],[data-wrap],[data-retry],#sheetwrap');
   if (!t) return;
   if (t.id === 'sheetwrap') { if (e.target === t) closeSheet(); return; }
   const ds = t.dataset;
@@ -650,6 +657,7 @@ document.addEventListener('click', e => {
   if (ds.upqr != null) { $('#qrfile').click(); return; }
   if (ds.uncard != null) { if (confirm('Отвязать карту от приложения? Сама карта и скидка останутся.')) { S.card = null; save(); closeSheet(); render(); } return; }
   if (ds.post != null) { go('post', { post: ds.post }); return; }
+  if (ds.retry != null) { const o = S.orders.find(x => x.no === ds.retry); if (o) deliver(o); return; }
   if (ds.month != null) { openMonth(+ds.month); return; }
   if (ds.wrap != null) { openWrap(); return; }
   if (ds.href) { window.open(ds.href, ds.href.startsWith('tel:') ? '_self' : '_blank', 'noopener'); return; }
@@ -720,5 +728,6 @@ function ageGate() {
   if (h.startsWith('post-')) { S.view = 'post'; S.post = h.slice(5); }
   else S.view = VIEWS[h] && h !== 'done' ? h : 'home';
   history.replaceState({ v: S.view, post: S.post }, '', '#' + (S.view === 'post' ? 'post-' + S.post : S.view)); render();
+  S.orders.filter(o => o.status === 'sending' && o.msg).forEach(deliver);
   if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.MV_DATA) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

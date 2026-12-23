@@ -13,6 +13,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Мир вкуса">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="preconnect" href="https://formsubmit.co" crossorigin>
 <link rel="preload" href="fonts/montserrat-cyrillic-500.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/oswald-cyrillic-700.woff2" as="font" type="font/woff2" crossorigin>
 <style>
@@ -272,6 +273,12 @@ table{width:100%;border-collapse:collapse;font-size:14px;margin-bottom:12px}td{p
 #wrapv .slide small{font-size:14px;font-weight:600;opacity:.8;text-transform:uppercase;letter-spacing:.08em}
 #wrapv .slide h1{font:700 clamp(44px,14vw,84px)/1 O,M,sans-serif;text-transform:uppercase;margin:14px 0 18px;word-break:break-word}
 #wrapv .slide p{font-size:18px;line-height:1.4;max-width:420px;opacity:.9;margin:0}
+.st{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:600;padding:6px 12px;border-radius:999px}
+.st::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.st-wait{background:#fff5e6;color:#a86400}.st-wait::before{animation:blink 1s ease-in-out infinite}
+.st-ok{background:#e8f6ec;color:#1d7a3a}.st-bad{background:#fde6e8;color:var(--red)}
+@keyframes blink{50%{opacity:.25}}
+.fb{display:flex;flex-direction:column;gap:8px;margin:12px 0}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
