@@ -603,11 +603,24 @@ async function sendOrder(form) {
     if (!r.ok || j.success === 'false' || j.success === false) throw new Error(j.message || 'Ошибка отправки');
   } catch (e) {
     btn.disabled = false; btn.textContent = 'Отправить заявку';
-    toast('Не получилось отправить. Проверь интернет или позвони в винотеку.'); return;
+    sendFallback({ no, shop, to, phone, name: fd.get('name'), list, comment: fd.get('comment') }); return;
   }
   S.orders.unshift({ no, at: Date.now(), shopId, phone, items, sum: cartSum() });
   S.user = { ...(S.user || {}), name: fd.get('name'), phone, city: fd.get('city'), shopId: (S.user && S.user.shopId) || shopId };
   S.cart = {}; S.ckShop = null; save(); go('done');
+}
+
+// Если сервис писем недоступен: письмо из почты телефона или звонок, чтобы заявка не потерялась
+function sendFallback(o) {
+  const body = `Заявка №${o.no} из приложения «Мир вкуса»\nВинотека: ${o.shop.description}\nИмя: ${o.name}\nТелефон: ${o.phone}\n\n${o.list}\n\nПримерно: ${rub(cartSum())}\nКомментарий: ${o.comment || '—'}`;
+  const mail = `mailto:${o.to}?subject=${encodeURIComponent('Заявка №' + o.no + ' из приложения')}&body=${encodeURIComponent(body)}`;
+  const ph = (o.shop.phones || [])[0];
+  openSheet(`<h2 class="disp">Не получилось отправить</h2>
+    <p class="muted">Сервис заявок сейчас не отвечает. Отправь заявку письмом, оно уже заполнено, или позвони в винотеку.</p>
+    <div class="form" style="margin-top:14px">
+      <a class="btn w" href="${mail}" data-mailsent>Отправить письмом</a>
+      ${ph ? `<a class="btn ghost w" href="${tel(ph)}">${ic('phone')} Позвонить: ${esc(ph)}</a>` : ''}
+    </div>`);
 }
 
 // ---------- События ----------
