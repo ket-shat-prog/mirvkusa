@@ -12,8 +12,9 @@ const CFG = {
     17489: 'pw.nsk.krasniy11@yandex.ru',   // Premium Wine, Новосибирск, Красный проспект 11
   },
   phone: '+7 (905) 076-20-62',
-  // Адрес веб-приложения Google Apps Script со статистикой покупок (см. scripts/apps_script.gs). Пусто = показываем пример.
-  statsApi: '',
+  // Адрес веб-приложения Google Apps Script (scripts/apps_script.gs): заявки и статистика покупок.
+  // Пусто = заявки идут через FormSubmit, а «Мой винный год» показывает пример.
+  api: '',
   salt: 'mirvkusa-2026',   // должна совпадать с SALT в apps_script.gs
 };
 // Уровни карты: сумма покупок в винотеках → скидка
@@ -201,8 +202,8 @@ async function clientId() {
 async function loadStats() {
   if (S.stats && S.stats.for === cardCode()) return S.stats;
   let rows = null, demo = false;
-  if (CFG.statsApi) {
-    try { const id = await clientId(); const r = await fetch(CFG.statsApi + '?id=' + id); const j = await r.json(); rows = j.rows || []; } catch (e) { rows = null; }
+  if (CFG.api) {
+    try { const id = await clientId(); const r = await fetch(CFG.api + '?id=' + id); const j = await r.json(); rows = j.rows || []; } catch (e) { rows = null; }
   }
   if (!rows) { rows = demoRows(); demo = true; }
   S.stats = { for: cardCode(), demo, rows, ...calcStats(rows) };
@@ -588,8 +589,17 @@ async function sendOrder(form) {
   const to = CFG.emailByShop[shopId] || CFG.emailDefault;
   const list = items.map((it, k) => `${k + 1}. ${it.n} (арт. ${it.a}) × ${it.q} — ${rub(it.p * it.q)}${it.pv ? ` (по карте ${rub(it.pv * it.q)})` : ''}`).join('\n');
   const btn = $('#send'); btn.disabled = true; btn.textContent = 'Отправляем…';
+  const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 20000);
   if (window.MV_DEMO) { await new Promise(r => setTimeout(r, 600)); toast('Демо-режим: письмо не отправлено'); } else try {
-    const r = await fetch('https://formsubmit.co/ajax/' + to, {
+    if (CFG.api) {
+      const r = await fetch(CFG.api, { signal: ctl.signal, method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({
+        action: 'order', no, shopId, shopName: shop.description, name: fd.get('name'), phone, comment: fd.get('comment') || '',
+        sum: rub(cartSum()) + (cartSumCard() < cartSum() ? ` (по карте ${rub(cartSumCard())})` : ''),
+        items: items.map(it => ({ n: it.n, a: it.a, q: it.q, s: rub(it.p * it.q) + (it.pv ? ` (по карте ${rub(it.pv * it.q)})` : '') })),
+      }) });
+      const j = await r.json(); if (!j.ok) throw new Error(j.error || 'Ошибка отправки');
+    } else {
+    const r = await fetch('https://formsubmit.co/ajax/' + to, { signal: ctl.signal,
       method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({
         _subject: `Заявка №${no} из приложения: ${shop.description}`, _template: 'box', _captcha: 'false',
@@ -601,10 +611,12 @@ async function sendOrder(form) {
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || j.success === 'false' || j.success === false) throw new Error(j.message || 'Ошибка отправки');
+    }
   } catch (e) {
     btn.disabled = false; btn.textContent = 'Отправить заявку';
-    sendFallback({ no, shop, to, phone, name: fd.get('name'), list, comment: fd.get('comment') }); return;
+    clearTimeout(tm); sendFallback({ no, shop, to, phone, name: fd.get('name'), list, comment: fd.get('comment') }); return;
   }
+  clearTimeout(tm);
   S.orders.unshift({ no, at: Date.now(), shopId, phone, items, sum: cartSum() });
   S.user = { ...(S.user || {}), name: fd.get('name'), phone, city: fd.get('city'), shopId: (S.user && S.user.shopId) || shopId };
   S.cart = {}; S.ckShop = null; save(); go('done');

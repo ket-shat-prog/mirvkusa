@@ -3,7 +3,7 @@
  *
  * Где живёт: Google Таблица → Расширения → Apps Script. Вставить этот файл целиком,
  * запустить функцию setup один раз, затем «Начать развёртывание → Веб-приложение»
- * (Выполнять от моего имени, доступ: Все). Ссылку /exec вписать в app.js → CFG.statsApi.
+ * (Выполнять от моего имени, доступ: Все). Ссылку /exec вписать в app.js → CFG.api.
  *
  * Телефоны в таблице не хранятся: при импорте номер превращается в код клиента
  * (SHA-256 от номера с «солью»). Приложение считает тот же код у себя и по нему
@@ -15,6 +15,11 @@
  *  2) POST на ссылку веб-приложения из кассовой системы:
  *     {"token":"…","rows":[{"phone":"79…","date":"2026-12-23T18:00:00","shop":"…","article":"34353","name":"…","qty":1,"sum":560}]}
  */
+// Почта для заявок: id винотеки из shops.json → адрес. Остальные заявки уходят на DEFAULT_EMAIL.
+const DEFAULT_EMAIL = 'pw.nsk.krasniy11@yandex.ru';
+const SHOP_EMAIL = {
+  17489: 'pw.nsk.krasniy11@yandex.ru',   // Premium Wine, Новосибирск, Красный проспект 11
+};
 const SALT = 'mirvkusa-2026';                    // та же строка, что CFG.salt в app.js
 const TOKEN = 'поменяй-на-длинный-секрет';        // пароль для POST из кассы
 const HEAD = ['Дата', 'Винотека', 'Код клиента', 'Артикул', 'Название', 'Кол-во', 'Сумма'];
@@ -35,6 +40,8 @@ function sheet(name, head) {
 }
 
 function setup() {
+  MailApp.getRemainingDailyQuota();      // спросит разрешение на отправку писем
+  sheet('Заявки', ['Дата', '№', 'Винотека', 'Имя', 'Телефон', 'Товары', 'Сумма', 'Комментарий']);
   sheet('Покупки', HEAD);
   sheet('Импорт', IMPORT_HEAD);
   const s = sheet('Сводка', ['Показатель', 'Значение']);
@@ -89,9 +96,26 @@ function doGet(e) {
   return json({ rows });
 }
 
-// Касса: POST {token, rows:[{phone,date,shop,article,name,qty,sum}]}
+// Заявка из приложения: письмо в винотеку + строка на листе «Заявки»
+function order(b) {
+  const phoneDigits = String(b.phone || '').replace(/\D/g, '');
+  if (phoneDigits.length < 10 || !b.items || !b.items.length || !b.shopName) return json({ ok: false, error: 'bad order' });
+  const cache = CacheService.getScriptCache(); const key = 'o' + phoneDigits.slice(-10);
+  const cnt = Number(cache.get(key) || 0); if (cnt >= 5) return json({ ok: false, error: 'too many' });
+  cache.put(key, String(cnt + 1), 3600);
+  const to = SHOP_EMAIL[b.shopId] || DEFAULT_EMAIL;
+  const list = b.items.slice(0, 60).map((it, k) => `${k + 1}. ${it.n} (арт. ${it.a}) × ${it.q} — ${it.s}`).join('\n');
+  const text = `Заявка №${b.no} из приложения «Мир вкуса»\n\nВинотека: ${b.shopName}\nИмя: ${b.name}\nТелефон: ${b.phone}\n\nТовары:\n${list}\n\nСумма ориентировочно: ${b.sum}\nКомментарий: ${b.comment || '—'}\n\nОплата и выдача в винотеке после проверки возраста. Позвоните клиенту, чтобы подтвердить наличие.`;
+  MailApp.sendEmail({ to, subject: `Заявка №${b.no}: ${b.name}, ${b.phone}`, body: text, name: 'Приложение Мир вкуса' });
+  sheet('Заявки', ['Дата', '№', 'Винотека', 'Имя', 'Телефон', 'Товары', 'Сумма', 'Комментарий'])
+    .appendRow([new Date(), b.no, b.shopName, b.name, b.phone, list, b.sum, b.comment || '']);
+  return json({ ok: true });
+}
+
+// POST: заявка из приложения ({action:'order', …}) или продажи из кассы ({token, rows:[…]})
 function doPost(e) {
   let body; try { body = JSON.parse(e.postData.contents); } catch (err) { return json({ ok: false, error: 'bad json' }); }
+  if (body.action === 'order') return order(body);
   if (body.token !== TOKEN) return json({ ok: false, error: 'bad token' });
   const rows = (body.rows || []).map(r => [new Date(r.date || Date.now()), r.shop || '', clientId(r.phone), String(r.article || ''), r.name || '', Number(r.qty) || 1, Number(r.sum) || 0]).filter(r => r[2]);
   return json({ ok: true, added: appendRows(rows) });
