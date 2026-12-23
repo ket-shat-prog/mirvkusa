@@ -9,7 +9,7 @@ const CFG = {
   // Куда уходит заявка. Ключ: id винотеки из shops.json. Если для винотеки адреса нет, письмо уходит на общий адрес.
   emailDefault: 'mirvkusa.iva@yandex.ru',
   emailByShop: {
-    // 17489: 'premiumwine.nsk@example.ru',
+    17489: 'pw.nsk.krasniy11@yandex.ru',   // Premium Wine, Новосибирск, Красный проспект 11
   },
   phone: '+7 (905) 076-20-62',
   // Адрес веб-приложения Google Apps Script со статистикой покупок (см. scripts/apps_script.gs). Пусто = показываем пример.
