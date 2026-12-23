@@ -1,9 +1,11 @@
-/* Мир вкуса — веб-приложение (PWA). Без сервера: каталог из catalog.json, заявки уходят письмом через FormSubmit. */
+/* Мир вкуса — веб-приложение (PWA). Без сервера: каталог из catalog.json, лента из feed.json, заявки уходят письмом через FormSubmit. */
 'use strict';
 
 // ---------- Настройки ----------
 const CFG = {
   site: 'https://mir-vkusa.ru',
+  bot: 'https://t.me/PremiumWine_NSK_bot',      // бот, который выдаёт QR карты
+  channel: 'https://t.me/premiumwinensk',
   // Куда уходит заявка. Ключ: id винотеки из shops.json. Если для винотеки адреса нет, письмо уходит на общий адрес.
   emailDefault: 'mirvkusa.iva@yandex.ru',
   emailByShop: {
@@ -11,6 +13,12 @@ const CFG = {
   },
   phone: '+7 (905) 076-20-62',
 };
+// Уровни карты: сумма покупок в винотеках → скидка
+const LEVELS = [
+  { n: 'Знакомый', p: 3, from: 10000, t: 'Набралось покупок на 10 000 ₽. Дальше каждый чек на 3% легче.' },
+  { n: 'Хороший друг', p: 5, from: 50000, t: 'От 50 000 ₽ покупок. Видимся часто, и скидка это чувствует.' },
+  { n: 'Золотце наше', p: 10, from: 100000, t: 'От 100 000 ₽ покупок. Максимальная скидка и наше отдельное уважение.' },
+];
 
 const CATS = [
   ['vino', 'Вино'], ['shampanskoe', 'Игристое'], ['viski', 'Виски'], ['konyak', 'Коньяк'],
@@ -20,20 +28,46 @@ const CATS = [
 ];
 const CAT_NAME = Object.fromEntries(CATS);
 
+// ---------- Иконки ----------
+const IP = {
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  back: '<path d="m15 5-7 7 7 7"/>',
+  pin: '<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  bag: '<path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+  store: '<path d="M4 10v10h16V10M3 10l2-6h14l2 6H3z"/><path d="M10 20v-5h4v5"/>',
+  star: '<path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8 6.6 19.7l1.1-6.1L3.2 9.4l6.1-.8z"/>',
+  phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  qr: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13 7 4 4"/>',
+  percent: '<path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>',
+  send: '<path d="M21 3 3 10.5l7 2.5 2.5 7z"/><path d="m10 13 4-4"/>',
+  read: '<rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+  arrow: '<path d="M7 17 17 7M8 7h9v9"/>',
+  upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+};
+const ic = n => `<svg class="i" viewBox="0 0 24 24">${IP[n]}</svg>`;
+
 // ---------- Хранилище ----------
 const LS = {
   get(k, d) { try { const v = localStorage.getItem('mv_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('mv_' + k, JSON.stringify(v)); } catch (e) {} },
 };
 const S = {
-  cat: [], shops: [], byU: {},
+  cat: [], shops: [], byU: {}, feed: [],
   cart: LS.get('cart', {}),          // u -> qty
   fav: LS.get('fav', []),            // [u]
   user: LS.get('user', null),        // {name, phone, city, shopId}
   orders: LS.get('orders', []),
+  card: LS.get('card', null),        // {code}
   view: 'home', q: '', catSel: null, filters: { color: '', sugar: '', country: '' }, sort: 'pop',
 };
-const save = () => { LS.set('cart', S.cart); LS.set('fav', S.fav); LS.set('user', S.user); LS.set('orders', S.orders); };
+const save = () => { LS.set('cart', S.cart); LS.set('fav', S.fav); LS.set('user', S.user); LS.set('orders', S.orders); LS.set('card', S.card); };
 
 // ---------- Утилиты ----------
 const $ = (s, r = document) => r.querySelector(s);
@@ -43,61 +77,154 @@ const img = p => p ? (p.startsWith('http') ? p : CFG.site + p) : '';
 const cityOf = s => { const m = s.description.match(/(?:г\.|пгт)\s*([^,]+?)(?:,|\s+ул)/); return m ? m[1].trim().replace('Киселевск', 'Киселёвск') : 'Другое'; };
 const cartCount = () => Object.values(S.cart).reduce((a, b) => a + b, 0);
 const cartSum = () => Object.entries(S.cart).reduce((a, [u, q]) => a + (S.byU[u]?.p || 0) * q, 0);
+const cartSumCard = () => Object.entries(S.cart).reduce((a, [u, q]) => a + (S.byU[u]?.pv || S.byU[u]?.p || 0) * q, 0);
 const normPhone = p => { const d = String(p).replace(/\D/g, ''); const x = d.length === 11 && (d[0] === '8' || d[0] === '7') ? d.slice(1) : d; return x.length === 10 ? `+7 (${x.slice(0, 3)}) ${x.slice(3, 6)}-${x.slice(6, 8)}-${x.slice(8)}` : null; };
-function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.remove('on'), 2200); }
+const tel = p => 'tel:' + p.replace(/[^\d+]/g, '');
+const dt = d => d ? new Date(d).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }) : '';
+const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? b : c; };
+function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.remove('on'), 2400); }
 function shopName(s) { return s.description.replace(/^(?:г\.|пгт)\s*[^,]+?(?:,\s*|\s+(?=ул))/, '') || s.description; }
 function vol(n) { const m = n.match(/(\d+[.,]?\d*)\s*л/); return m ? m[1].replace('.', ',') + ' л' : ''; }
+function qrSvg(text) {
+  if (!window.qrcode) return '';
+  const q = qrcode(0, 'M'); q.addData(unescape(encodeURIComponent(text))); q.make();
+  return q.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+}
 
 // ---------- Загрузка данных ----------
 async function load() {
-  if (window.MV_DATA) { S.cat = MV_DATA.catalog; S.shops = MV_DATA.shops; }
+  if (window.MV_DATA) { S.cat = MV_DATA.catalog; S.shops = MV_DATA.shops; S.feed = MV_DATA.feed || []; }
   else {
-    const [c, s] = await Promise.all([fetch('catalog.json').then(r => r.json()), fetch('shops.json').then(r => r.json())]);
-    S.cat = c.items; S.shops = s; S.updated = c.updated;
+    const [c, s, f] = await Promise.all([
+      fetch('catalog.json').then(r => r.json()), fetch('shops.json').then(r => r.json()),
+      fetch('feed.json').then(r => r.json()).catch(() => ({ items: [] })),
+    ]);
+    S.cat = c.items; S.shops = s; S.updated = c.updated; S.feed = f.items || [];
   }
   S.cat.forEach((x, i) => { x._i = i; S.byU[x.u] = x; });
-  // убрать из корзины то, чего больше нет
   for (const u of Object.keys(S.cart)) if (!S.byU[u]) delete S.cart[u];
   save();
 }
 
 // ---------- Рендер ----------
-function render() {
-  const v = S.view;
-  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.v === v || (v === 'list' && t.dataset.v === 'home')));
-  const n = cartCount(); const b = $('#badge'); b.textContent = n; b.style.display = n ? '' : 'none';
+const VIEWS = { home: vHome, list: vList, feed: vFeed, post: vPost, cart: vCart, me: vMe, orders: vOrders, fav: vFav, data: vData, levels: vLevels, shops: vShops, done: vDone };
+const TAB_OF = { post: 'feed', orders: 'me', fav: 'me', data: 'me', levels: 'me', shops: 'me', done: 'cart' };
+function render(anim = true) {
+  const v = VIEWS[S.view] ? S.view : 'home';
+  const tab = TAB_OF[v] || v;
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.v === tab));
+  updBadge();
   const main = $('#main');
-  main.innerHTML = ({ home: vHome, list: vList, fav: vFav, cart: vCart, me: vMe, shops: vShops, done: vDone }[v] || vHome)();
-  main.scrollTop = 0; window.scrollTo(0, 0);
+  main.innerHTML = VIEWS[v]();
+  if (anim) {
+    main.classList.remove('v'); void main.offsetWidth; main.classList.add('v');
+    [...main.children].forEach((el, k) => el.style.setProperty('--i', Math.min(k, 8)));
+    window.scrollTo(0, 0);
+  } else main.classList.remove('v');
+  main.querySelectorAll('img').forEach(im => { if (!im.complete) { im.classList.add('lz'); im.onload = im.onerror = () => im.classList.remove('lz'); } });
 }
-function go(v, opt = {}) { Object.assign(S, opt); S.view = v; history.pushState({ v }, '', '#' + v); render(); }
+function updBadge(pop) {
+  const n = cartCount(); const b = $('#badge'); b.textContent = n; b.style.display = n ? '' : 'none';
+  if (pop) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
+}
+function go(v, opt = {}) { Object.assign(S, opt); S.view = v; history.pushState({ v, post: S.post }, '', '#' + (v === 'post' ? 'post-' + S.post : v)); render(); }
+function rerender() { const y = window.scrollY; render(false); window.scrollTo(0, y); }
 
+// ---------- Карта друга ----------
+function loyaltyCard() {
+  const c = S.card, u = S.user;
+  return `<div class="lc" data-card>
+    <div class="lt"><span class="brand">МИР ВКУСА</span><span class="lvl">Карта друга</span></div>
+    <div class="lb">
+      ${c ? `<div class="qrbox">${qrSvg(c.code)}</div>` : `<div class="qrbox empty">Здесь будет твой QR-код</div>`}
+      <div class="lr">
+        <div class="pct">3–10%<small>скидка</small></div>
+        ${c ? `<div class="nm">${esc(u?.name || 'Твоя карта')}</div>${c.code.length <= 20 ? `<div class="no">№ ${esc(c.code)}</div>` : ''}`
+      : `<div class="nm">в любой винотеке сети</div><span class="cta">Подключить карту</span>`}
+      </div>
+    </div>
+    <div class="hint">${c ? 'Нажми, чтобы показать код на кассе' : 'QR берём из бота «Мир вкуса» в Телеграме'}</div>
+  </div>`;
+}
+function openQR() {
+  const el = $('#qrfull');
+  el.innerHTML = `<button class="x" data-qrclose aria-label="Закрыть">${ic('x')}</button>
+    <h2>Карта друга</h2><div class="big">${qrSvg(S.card.code)}</div>
+    <p class="muted" style="text-align:center;margin:0">${[S.user?.name && esc(S.user.name), S.card.code.length <= 20 && '№ ' + esc(S.card.code)].filter(Boolean).join(' · ')}</p>
+    <p class="muted" style="display:flex;gap:8px;align-items:center;font-size:13px;margin:0">${ic('sun')} Прибавь яркость, так код считается быстрее</p>
+    <button class="btn ghost" data-qrclose>Готово</button>`;
+  el.classList.add('on');
+}
+function cardSetup() {
+  openSheet(`<h2 class="disp">Карта друга</h2>
+    <p class="muted">Скидка от 3 до 10% в любой винотеке сети. QR-код карты выдаёт наш бот в Телеграме, а здесь он всегда под рукой, даже без интернета.</p>
+    <div class="steps">
+      <div class="step"><div>Открой бот «Мир вкуса» и возьми там QR-код карты.<br><a class="link" href="${CFG.bot}" target="_blank" rel="noopener">Открыть бот ${ic('arrow')}</a></div></div>
+      <div class="step"><div>Сделай скриншот экрана, где виден код.</div></div>
+      <div class="step"><div>Загрузи скриншот сюда. Мы сами найдём на нём QR.</div></div>
+    </div>
+    <button class="btn w" data-upqr>${ic('upload')} Загрузить скриншот</button>
+    <form id="cardno" class="form" style="margin-top:18px"><h3 style="margin:0">Или введи номер карты</h3>
+      <input name="code" inputmode="numeric" placeholder="Номер карты" required>
+      <button class="btn ghost w" type="submit">Сохранить</button></form>
+    ${S.card ? `<button class="out" data-uncard>Отвязать карту</button>` : ''}`);
+}
+async function decodeShot(file) {
+  toast('Ищем QR на скриншоте…');
+  if (!window.jsQR) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'vendor/jsQR.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+  const bmp = await createImageBitmap(file);
+  for (const max of [1400, 900, 2200]) {
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(bmp, 0, 0, w, h);
+    const r = jsQR(cx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'attemptBoth' });
+    if (r && r.data) return r.data;
+  }
+  return null;
+}
+function setCard(code) { S.card = { code: String(code).trim(), at: Date.now() }; save(); closeSheet(); toast('Карта подключена'); render(); }
+
+// ---------- Экраны ----------
 function card(x) {
   const inCart = S.cart[x.u];
+  const off = x.pv && x.p > x.pv ? Math.round((1 - x.pv / x.p) * 100) : x.po && x.po > x.p ? Math.round((1 - x.p / x.po) * 100) : 0;
   return `<div class="card" data-open="${x._i}">
-    <div class="ci"><img loading="lazy" src="${img(x.i)}" alt=""></div>
+    <div class="ci"><img loading="lazy" decoding="async" src="${img(x.i)}" alt="">${off >= 3 ? `<span class="off">−${off}%</span>` : ''}</div>
     <div class="cn">${esc(x.n)}</div>
     <div class="cd">${esc((x.d || []).join(' · '))}</div>
-    <div class="cp"><b>${rub(x.p)}</b>${x.po ? `<s>${rub(x.po)}</s>` : ''}</div>
-    <button class="add ${inCart ? 'in' : ''}" data-add="${x._i}" aria-label="В заявку">${inCart ? '✓ ' + inCart : '+'}</button>
+    ${price(x)}
+    <button class="add ${inCart ? 'in' : ''}" data-add="${x._i}" aria-label="В заявку">${inCart ? ic('check') + inCart : ic('plus')}</button>
   </div>`;
+}
+function price(x, big = false) {
+  if (x.pv) return `<div class="cp ${big ? 'big' : ''}"><b class="red">${rub(x.pv)}</b><span class="kc">по карте</span><span class="np">без карты ${rub(x.p)}</span></div>`;
+  return `<div class="cp ${big ? 'big' : ''}"><b>${rub(x.p)}</b>${x.po ? `<s>${rub(x.po)}</s>` : ''}</div>`;
+}
+const PAL = ['p0', 'p1', 'p2', 'p3', 'p4'];
+function cover(a, k, cls = '', ex = false) {
+  return `<article class="cov ${PAL[k % PAL.length]} ${cls}" data-post="${a.id}">
+    <div><div class="ct">${esc(a.title)}</div>${ex && a.text ? `<div class="ex">${esc(a.text.replace(/\n+/g, ' '))}</div>` : ''}</div>
+    <div class="cm"><span>${dt(a.date)}</span><span>${a.min} мин</span></div></article>`;
 }
 
 function vHome() {
-  const tiles = CATS.filter(([k]) => S.cat.some(x => x.c === k)).map(([k, t]) =>
-    `<button class="tile" data-cat="${k}"><span>${t}</span><small>${S.cat.filter(x => x.c === k).length}</small></button>`).join('');
-  const picks = S.cat.filter(x => x.po && (x.c === 'vino' || x.c === 'shampanskoe')).slice(0, 10);
-  const city = S.user?.city;
+  const u = S.user;
+  const tiles = CATS.filter(([k]) => S.cat.some(x => x.c === k)).map(([k, t]) => {
+    const n = S.cat.filter(x => x.c === k).length;
+    return `<button class="tile" data-cat="${k}"><b>${t}</b><small>${n} ${plural(n, 'позиция', 'позиции', 'позиций')}</small></button>`;
+  }).join('');
+  const picks = S.cat.filter(x => (x.pv || x.po) && (x.c === 'vino' || x.c === 'shampanskoe')).slice(0, 12);
   return `
-  <header class="hero">
-    <img class="logo" src="logo.svg" alt="Мир вкуса">
-    <p>Выберите вина и закуски, оставьте заявку и заберите заказ в удобной винотеке. Оплата при получении.</p>
-    <label class="search"><input id="q" type="search" placeholder="Поиск: шардоне, просекко, Италия…" value="${esc(S.q)}" enterkeyhint="search"></label>
-    ${city ? `<button class="city" data-go="me">📍 ${esc(city)}</button>` : ''}
-  </header>
-  <section><h2>Каталог</h2><div class="tiles">${tiles}</div></section>
-  ${picks.length ? `<section><h2>Со скидкой</h2><div class="row">${picks.map(card).join('')}</div></section>` : ''}
-  <section class="note">Дистанционная продажа алкоголя не осуществляется. Заявка нужна, чтобы винотека проверила наличие и отложила товар. Покупка и оплата проходят в винотеке.</section>`;
+  <header class="top"><div class="hi">Привет${u?.name ? ', ' + esc(u.name.split(' ')[0]) : ''}<small>${u?.city ? 'Твой город: ' + esc(u.city) : 'Мир вкуса и Premium Wine'}</small></div>
+    <button class="pill" data-go="shops">${ic('pin')} Винотеки</button></header>
+  ${loyaltyCard()}
+  <label class="search"><input id="q" type="search" placeholder="Найти вино, сорт, страну" value="${esc(S.q)}" enterkeyhint="search"></label>
+  ${S.feed.length ? `<section><h2 class="sec">Лента<button data-go="feed">Все статьи</button></h2>
+    <div class="frow">${S.feed.slice(0, 6).map((a, k) => cover(a, k)).join('')}</div></section>` : ''}
+  <section><h2 class="sec">Каталог</h2><div class="tiles">${tiles}</div></section>
+  ${picks.length ? `<section><h2 class="sec">Дешевле по карте<button data-go="list" data-cat="">Весь каталог</button></h2><div class="row">${picks.map(card).join('')}</div></section>` : ''}
+  <section class="note">Мы не продаём алкоголь онлайн. Заявка нужна, чтобы винотека проверила наличие и отложила товар для тебя. Купить и оплатить можно в самой винотеке, паспорт пригодится.</section>`;
 }
 
 function filtered() {
@@ -122,10 +249,7 @@ function vList() {
   const wineLike = !S.catSel || ['vino', 'shampanskoe'].includes(S.catSel);
   const a = filtered(); const shown = a.slice(0, S.limit || 60);
   return `
-  <div class="bar">
-    <button class="back" data-go="home">‹</button>
-    <label class="search sm"><input id="q" type="search" placeholder="Поиск" value="${esc(S.q)}" enterkeyhint="search"></label>
-  </div>
+  <div class="bar"><label class="search sm"><input id="q" type="search" placeholder="Найти вино, сорт, страну" value="${esc(S.q)}" enterkeyhint="search"></label></div>
   <div class="chips">${['', ...CATS.map(c => c[0])].filter(k => !k || S.cat.some(x => x.c === k)).map(k =>
     `<button class="chip ${S.catSel === (k || null) ? 'on' : ''}" data-cat="${k}">${k ? CAT_NAME[k] : 'Всё'}</button>`).join('')}</div>
   <div class="filters">
@@ -134,14 +258,29 @@ function vList() {
     ${opts(uniq(x => x.co), S.filters.country, 'country', 'Страна')}
     <select data-sort><option value="pop" ${S.sort === 'pop' ? 'selected' : ''}>По умолчанию</option><option value="asc" ${S.sort === 'asc' ? 'selected' : ''}>Сначала дешевле</option><option value="desc" ${S.sort === 'desc' ? 'selected' : ''}>Сначала дороже</option></select>
   </div>
-  <div class="count">${a.length ? `Найдено: ${a.length}` : 'Ничего не нашлось. Попробуйте другое слово или сбросьте фильтры.'}</div>
+  <div class="count">${a.length ? `Нашлось ${a.length} ${plural(a.length, 'позиция', 'позиции', 'позиций')}` : 'Ничего не нашлось. Попробуй другое слово или сбрось фильтры.'}</div>
   <div class="grid">${shown.map(card).join('')}</div>
   ${a.length > shown.length ? `<button class="btn ghost more" data-more>Показать ещё</button>` : ''}`;
 }
 
-function vFav() {
-  const a = S.fav.map(u => S.byU[u]).filter(Boolean);
-  return `<h1 class="ttl">Избранное</h1>${a.length ? `<div class="grid">${a.map(card).join('')}</div>` : `<div class="empty">Нажмите ♡ в карточке товара, чтобы сохранить его здесь.</div>`}`;
+function vFeed() {
+  if (!S.feed.length) return `<h1 class="ttl">Лента</h1><div class="empty">Статьи скоро появятся.</div>`;
+  return `<h1 class="ttl">Лента</h1><p class="sub">Истории, подборки и разборы из нашего телеграм-канала</p>
+  <div class="feed">${S.feed.slice(0, S.flimit || 20).map((a, k) => cover(a, k, k === 0 ? 'big' : '', true)).join('')}</div>
+  ${S.feed.length > (S.flimit || 20) ? `<button class="btn ghost more" data-fmore>Показать ещё</button>` : ''}`;
+}
+function vPost() {
+  const k = S.feed.findIndex(a => String(a.id) === String(S.post));
+  const a = S.feed[k];
+  if (!a) return vFeed();
+  const paras = a.text.split('\n').filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('');
+  const next = S.feed.filter((_, j) => j !== k).slice(k, k + 3);
+  return `<div class="bar"><button class="back" data-go="feed" aria-label="Назад">${ic('back')}</button><span class="muted">Лента</span></div>
+  <div class="art">${cover(a, k)}
+    <div class="meta"><span>${dt(a.date)}</span><span>·</span><span>${a.min} мин чтения</span></div>
+    <div class="txt">${paras}</div>
+    <a class="link" href="${a.url}" target="_blank" rel="noopener">Открыть пост в Телеграме ${ic('arrow')}</a></div>
+  ${next.length ? `<h2 class="sec">Ещё почитать</h2><div class="feed">${next.map((b, j) => cover(b, k + j + 1, '', true)).join('')}</div>` : ''}`;
 }
 
 function shopOpts(sel, city) {
@@ -153,22 +292,22 @@ function cities() { return [...new Set(S.shops.map(cityOf))].sort((a, b) => a.lo
 
 function vCart() {
   const items = Object.entries(S.cart).map(([u, q]) => [S.byU[u], q]).filter(([x]) => x);
-  if (!items.length) return `<h1 class="ttl">Заявка</h1><div class="empty">Здесь пока пусто. Добавьте товары из каталога кнопкой «+».<br><br><button class="btn" data-go="list" data-cat="">Перейти в каталог</button></div>`;
+  if (!items.length) return `<h1 class="ttl">Заявка</h1><div class="empty">Пока пусто. Загляни в каталог и добавь то, что хочешь забрать.<br><br><button class="btn" data-go="list" data-cat="">В каталог</button></div>`;
   const u = S.user || {}; const city = S.ckCity || u.city || ''; const shop = S.ckShop || u.shopId || '';
   return `<h1 class="ttl">Заявка</h1>
   <div class="lines">${items.map(([x, q]) => `<div class="line">
-    <img src="${img(x.i)}" alt="" data-open="${x._i}"><div class="ln"><div>${esc(x.n)}</div><b>${rub(x.p)}</b></div>
-    <div class="qty"><button data-q="${x._i}" data-d="-1">−</button><span>${q}</span><button data-q="${x._i}" data-d="1">+</button></div></div>`).join('')}</div>
-  <div class="sum">Ориентировочно: <b>${rub(cartSum())}</b><small>Итоговую цену и наличие подтвердит винотека</small></div>
+    <img src="${img(x.i)}" alt="" data-open="${x._i}"><div class="ln"><div>${esc(x.n)}</div><b>${rub(x.p)}</b>${x.pv ? ` <span class="kc">${rub(x.pv)} по карте</span>` : ''}</div>
+    <div class="qty"><button data-q="${x._i}" data-d="-1" aria-label="Меньше">−</button><span>${q}</span><button data-q="${x._i}" data-d="1" aria-label="Больше">+</button></div></div>`).join('')}</div>
+  <div class="sum">Примерно <b>${rub(cartSum())}</b>${cartSumCard() < cartSum() ? `<span class="kc2">по карте друга ${rub(cartSumCard())}</span>` : ''}<small>Точную цену и наличие подтвердит винотека${S.card ? '. Карту покажешь на кассе' : ''}</small></div>
   <form id="ck" class="form">
-    <h3>Где забрать</h3>
+    <h3>Где заберёшь</h3>
     <select name="city" required><option value="">Город</option>${cities().map(c => `<option ${c === city ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
-    <div class="shops">${city ? shopOpts(shop, city) : '<small class="muted">Выберите город, чтобы увидеть винотеки</small>'}</div>
-    <h3>Контакты</h3>
+    <div class="shops">${city ? shopOpts(shop, city) : '<small class="muted">Выбери город, и покажем винотеки рядом</small>'}</div>
+    <h3>Как с тобой связаться</h3>
     <input name="name" placeholder="Имя" autocomplete="name" required value="${esc(u.name || '')}">
     <input name="phone" type="tel" placeholder="+7 (___) ___-__-__" autocomplete="tel" required value="${esc(u.phone || '')}">
-    <textarea name="comment" rows="2" placeholder="Комментарий: удобное время, нужна подарочная упаковка…"></textarea>
-    <label class="chk"><input type="checkbox" name="agree" required> Мне есть 18 лет. Я понимаю, что заявка не является покупкой: товар оплачивается и выдаётся в винотеке после проверки возраста.</label>
+    <textarea name="comment" rows="2" placeholder="Комментарий: удобное время, подарочная упаковка"></textarea>
+    <label class="chk"><input type="checkbox" name="agree" required> Мне есть 18. Понимаю, что заявка не покупка: товар оплачивается и выдаётся в винотеке после проверки возраста.</label>
     <button class="btn" type="submit" id="send">Отправить заявку</button>
   </form>`;
 }
@@ -176,83 +315,117 @@ function vCart() {
 function vDone() {
   const o = S.orders[0];
   const s = S.shops.find(x => String(x.id) === String(o?.shopId));
-  return `<div class="done"><div class="ok">✓</div><h1>Заявка №${o?.no} отправлена</h1>
-  <p>Сотрудник винотеки проверит наличие и свяжется с вами по номеру ${esc(o?.phone)}.</p>
-  ${s ? `<p><b>${esc(s.description)}</b><br>${(s.phones || []).map(p => `<a href="tel:${p.replace(/[^\d+]/g, '')}">${esc(p)}</a>`).join(', ')}</p>` : ''}
-  <p class="muted">Оплата и получение — в винотеке. Возьмите с собой паспорт.</p>
-  <button class="btn" data-go="me">Мои заявки</button> <button class="btn ghost" data-go="home">На главную</button></div>`;
+  return `<div class="done"><div class="ok">${ic('check')}</div><h1>Заявка №${o?.no} у нас</h1>
+  <p>Винотека проверит наличие и позвонит тебе на ${esc(o?.phone)}.</p>
+  ${s ? `<p><b>${esc(s.description)}</b><br>${(s.phones || []).map(p => `<a href="${tel(p)}">${esc(p)}</a>`).join(', ')}</p>` : ''}
+  <p class="muted">Оплата и получение в винотеке. Возьми с собой паспорт.</p>
+  <button class="btn" data-go="orders">Мои заявки</button> <button class="btn ghost" data-go="home">На главную</button></div>`;
 }
 
+function plate(icon, title, small, attrs, cls = '', num = '') {
+  return `<button class="plate ${cls}" ${attrs}><span class="pi">${ic(icon)}</span>${num !== '' ? `<span class="num">${num}</span>` : ''}<span><b>${title}</b>${small ? `<small>${small}</small>` : ''}</span></button>`;
+}
 function vMe() {
   const u = S.user;
-  if (!u) return `<h1 class="ttl">Личный кабинет</h1>
-  <form id="login" class="form"><p class="muted">Войдите по номеру телефона, чтобы сохранять контакты, любимую винотеку и историю заявок.</p>
-  <input name="name" placeholder="Имя" autocomplete="name" required>
-  <input name="phone" type="tel" placeholder="+7 (___) ___-__-__" autocomplete="tel" required>
-  <select name="city" required><option value="">Ваш город</option>${cities().map(c => `<option>${esc(c)}</option>`).join('')}</select>
-  <button class="btn" type="submit">Войти</button></form>
-  ${installBlock()}`;
-  const shop = S.shops.find(s => String(s.id) === String(u.shopId));
-  return `<h1 class="ttl">Здравствуйте, ${esc(u.name)}</h1>
-  <div class="profile"><div>${esc(u.phone)}</div><div>📍 ${esc(u.city || 'город не выбран')}</div>
-  <div>Любимая винотека: ${shop ? esc(shop.description) : '<span class="muted">не выбрана</span>'}</div>
-  <button class="link" data-edit>Изменить</button></div>
-  <h2>Мои заявки</h2>
-  ${S.orders.length ? S.orders.map((o, i) => {
+  const shop = u && S.shops.find(s => String(s.id) === String(u.shopId));
+  const head = u ? `<div class="prof"><div class="ava">${esc((u.name || '?')[0].toUpperCase())}</div><div><b>${esc(u.name)}</b><small>${esc(u.phone)}${u.city ? ' · ' + esc(u.city) : ''}</small></div></div>`
+    : `<div class="card-in"><h3 style="margin-top:0">Давай знакомиться</h3><p class="muted" style="margin:0 0 12px">Войди по номеру телефона: запомним контакты, любимую винотеку и историю заявок. Без СМС и паролей.</p>
+      <form id="login" class="form">
+        <input name="name" placeholder="Как тебя зовут" autocomplete="name" required>
+        <input name="phone" type="tel" placeholder="+7 (___) ___-__-__" autocomplete="tel" required>
+        <select name="city" required><option value="">Твой город</option>${cities().map(c => `<option>${esc(c)}</option>`).join('')}</select>
+        <button class="btn" type="submit">Войти</button></form></div>`;
+  const cardPlate = S.card
+    ? `<button class="plate wide red" data-card><span class="mini">${qrSvg(S.card.code)}</span><span><b>Карта друга</b><small>Нажми, чтобы показать QR на кассе</small></span></button>`
+    : plate('qr', 'Подключить карту друга', 'Скидка от 3 до 10%', 'data-card', 'wide red');
+  return `<h1 class="ttl">Кабинет</h1>${head}
+  <div class="plates">
+    ${cardPlate}
+    ${plate('bag', 'Мои заявки', S.orders.length ? 'Последняя ' + dt(S.orders[0].at) : 'Пока ни одной', 'data-go="orders"', '', S.orders.length || '')}
+    ${plate('heart', 'Избранное', S.fav.length ? 'Сохранённые позиции' : 'Сердечко в карточке товара', 'data-go="fav"', '', S.fav.length || '')}
+    ${plate('percent', 'Уровни скидки', '3%, 5% и 10%', 'data-go="levels"')}
+    ${plate('store', 'Любимая винотека', shop ? esc(shopName(shop)) : 'Выбери в списке', 'data-go="shops"')}
+    ${u ? plate('edit', 'Мои данные', 'Имя, телефон, город', 'data-go="data"') : ''}
+    ${plate('pin', 'Винотеки', S.shops.length + ' адресов в ' + cities().length + ' городах', 'data-go="shops"')}
+    ${plate('send', 'Наш канал', 'Новости и дегустации', `data-href="${CFG.channel}"`)}
+    ${plate('phone', 'Позвонить', CFG.phone, `data-href="${tel(CFG.phone)}"`)}
+    ${plate('globe', 'Сайт', 'mir-vkusa.ru', `data-href="${CFG.site}"`, u ? 'wide dark' : 'dark')}
+  </div>
+  ${installBlock()}
+  ${u ? `<button class="out" data-logout>Выйти</button>` : ''}`;
+}
+const backTo = (v, t) => `<div class="bar"><button class="back" data-go="${v}" aria-label="Назад">${ic('back')}</button><h1 class="ttl">${t}</h1></div>`;
+function vOrders() {
+  return backTo('me', 'Мои заявки') + (S.orders.length ? S.orders.map((o, i) => {
     const s = S.shops.find(x => String(x.id) === String(o.shopId));
-    return `<div class="order"><div class="oh"><b>№${o.no}</b><span>${new Date(o.at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}</span></div>
+    return `<div class="order"><div class="oh"><b>№${o.no}</b><span class="muted">${dt(o.at)}</span></div>
     <div class="muted">${esc(s ? s.description : '')}</div>
     <div class="oi">${o.items.map(it => `${esc(it.n)} × ${it.q}`).join('<br>')}</div>
     <div class="oh"><span>≈ ${rub(o.sum)}</span><button class="link" data-repeat="${i}">Повторить</button></div></div>`;
-  }).join('') : '<div class="empty sm">Заявок пока нет.</div>'}
-  <h2>Разделы</h2>
-  <div class="menu"><button data-go="fav">♡ Избранное (${S.fav.length})</button><button data-go="shops">🍷 Винотеки</button>
-  <a href="tel:${CFG.phone.replace(/[^\d+]/g, '')}">☎ ${CFG.phone}</a><a href="${CFG.site}" target="_blank" rel="noopener">↗ Сайт mir-vkusa.ru</a>
-  <button data-logout>Выйти</button></div>
-  ${installBlock()}`;
+  }).join('') : '<div class="empty">Заявок пока нет. Самое время заглянуть в каталог.</div>');
 }
-
+function vFav() {
+  const a = S.fav.map(u => S.byU[u]).filter(Boolean);
+  return backTo('me', 'Избранное') + (a.length ? `<div class="grid">${a.map(card).join('')}</div>` : `<div class="empty">Нажми на сердечко в карточке товара, и он сохранится здесь.</div>`);
+}
+function vData() {
+  const u = S.user || {};
+  return backTo('me', 'Мои данные') + `<form id="login" class="form card-in">
+    <input name="name" placeholder="Как тебя зовут" autocomplete="name" required value="${esc(u.name || '')}">
+    <input name="phone" type="tel" placeholder="+7 (___) ___-__-__" autocomplete="tel" required value="${esc(u.phone || '')}">
+    <select name="city" required><option value="">Твой город</option>${cities().map(c => `<option ${c === u.city ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+    <button class="btn" type="submit">Сохранить</button></form>
+  <p class="muted" style="font-size:13px">Данные хранятся только на этом телефоне и уходят в винотеку вместе с заявкой.</p>`;
+}
+function vLevels() {
+  return backTo('me', 'Уровни скидки') + `<p class="sub">Чем чаще заходишь, тем приятнее чек. Покупки суммируются по карте друга во всех винотеках сети.</p>
+  <div class="lvls">${LEVELS.map(l => `<div class="lv"><div class="lp">${l.p}%</div><div><b>${l.n}</b><small>${l.t}</small></div></div>`).join('')}</div>
+  <p class="muted" style="font-size:13px;margin-top:14px">Скидка работает при оплате в винотеке. Свой уровень и сумму покупок можно уточнить в боте или у кассира.</p>
+  ${S.card ? '' : `<button class="btn w" data-card style="margin-top:6px">Подключить карту</button>`}`;
+}
 function vShops() {
   const byCity = {}; S.shops.forEach(s => (byCity[cityOf(s)] ||= []).push(s));
-  return `<div class="bar"><button class="back" data-go="me">‹</button><h1 class="ttl in">Винотеки</h1></div>
-  ${Object.keys(byCity).sort((a, b) => a.localeCompare(b, 'ru')).map(c => `<h2>${esc(c)}</h2>${byCity[c].map(s => {
+  const my = S.user?.city;
+  const order = Object.keys(byCity).sort((a, b) => (b === my) - (a === my) || a.localeCompare(b, 'ru'));
+  return backTo('me', 'Винотеки') + order.map(c => `<h2 class="sec">${esc(c)}</h2>${byCity[c].map(s => {
     const [la, lo] = (s.location || '').split(',');
-    return `<div class="shopc"><b>${esc(shopName(s))}</b>${s.premium_vine ? ' <em>Premium Wine</em>' : ''}
-    <div>${(s.phones || []).map(p => `<a href="tel:${p.replace(/[^\d+]/g, '')}">${esc(p)}</a>`).join(', ')}</div>
-    ${la ? `<a class="link" target="_blank" rel="noopener" href="https://yandex.ru/maps/?rtext=~${la},${lo}&rtt=auto">Маршрут</a>` : ''}
-    ${S.user ? `<button class="link" data-myshop="${s.id}">${String(S.user.shopId) === String(s.id) ? '★ Любимая' : 'Сделать любимой'}</button>` : ''}</div>`;
-  }).join('')}`).join('')}`;
+    return `<div class="shopc"><b>${esc(shopName(s))}${s.premium_vine ? ' <em>Premium Wine</em>' : ''}</b>
+    <div>${(s.phones || []).map(p => `<a href="${tel(p)}">${esc(p)}</a>`).join(', ')}</div>
+    <div class="acts">${la ? `<a class="link" target="_blank" rel="noopener" href="https://yandex.ru/maps/?rtext=~${la},${lo}&rtt=auto">Маршрут ${ic('arrow')}</a>` : ''}
+    ${S.user ? `<button class="link" data-myshop="${s.id}">${String(S.user.shopId) === String(s.id) ? 'Любимая' : 'Сделать любимой'}</button>` : ''}</div></div>`;
+  }).join('')}`).join('');
 }
 
 function installBlock() {
   if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) return '';
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
-  return `<div class="install"><b>Приложение на экран телефона</b>
+  return `<div class="install"><b>Поставь приложение на экран</b>
   ${S.deferredPrompt ? `<button class="btn" data-install>Установить</button>` :
-    ios ? `<p>В Safari нажмите «Поделиться» <span class="ico">⬆︎</span>, затем «На экран „Домой“».</p>` :
-      `<p>В Chrome откройте меню ⋮ и выберите «Добавить на главный экран» или «Установить приложение».</p>`}</div>`;
+    ios ? `<p>В Safari нажми «Поделиться», затем «На экран „Домой“». Иконка появится рядом с остальными приложениями.</p>` :
+      `<p>В Chrome открой меню справа сверху и выбери «Установить приложение» или «Добавить на главный экран».</p>`}</div>`;
 }
 
-// ---------- Карточка товара (лист снизу) ----------
+// ---------- Нижний лист ----------
+function openSheet(body, foot = '') {
+  $('#sheet').innerHTML = `<div class="sh"><div class="grab"></div><button class="x" data-close aria-label="Закрыть">${ic('x')}</button>${body}</div>${foot ? `<div class="sf">${foot}</div>` : ''}`;
+  $('#sheetwrap').classList.add('on');
+}
 function openProduct(i) {
   const x = S.cat[i]; if (!x) return;
   const rows = [['Страна', x.co], ['Регион', x.rg], ['Сорт винограда', x.gr], ['Вкус', x.tt], ['Подходит к', x.pa], ['Объём', vol(x.n)], ['Артикул', x.a]].filter(r => r[1]);
   const desc = (x.ds || '').split('\n').filter(Boolean).map(p => { const m = p.match(/^([^:]{2,40}):\s*(.*)$/); return m ? `<p><b>${esc(m[1])}.</b> ${esc(m[2])}</p>` : `<p>${esc(p)}</p>`; }).join('');
   const fav = S.fav.includes(x.u);
-  $('#sheet').innerHTML = `<div class="sh">
-    <button class="x" data-close aria-label="Закрыть">×</button>
-    <div class="si"><img src="${img(x.bi || x.i)}" alt=""></div>
+  openSheet(`<div class="si"><img src="${img(x.bi || x.i)}" alt=""></div>
     <div class="sc">${esc(CAT_NAME[x.c] || '')}${x.d?.length ? ' · ' + esc(x.d.join(' · ')) : ''}</div>
     <h2>${esc(x.n)}</h2>
-    <div class="cp big"><b>${rub(x.p)}</b>${x.po ? `<s>${rub(x.po)}</s>` : ''}</div>
+    ${price(x, true)}
     ${rows.length ? `<table>${rows.map(r => `<tr><td>${r[0]}</td><td>${esc(r[1])}</td></tr>`).join('')}</table>` : ''}
     ${desc ? `<div class="desc">${desc}</div>` : ''}
-    <a class="link" href="${CFG.site + x.u}" target="_blank" rel="noopener">Открыть на сайте ↗</a>
-  </div>
-  <div class="sf"><button class="fav ${fav ? 'on' : ''}" data-fav="${i}" aria-label="В избранное">${fav ? '♥' : '♡'}</button>
-  ${S.cart[x.u] ? `<div class="qty big"><button data-q="${i}" data-d="-1">−</button><span>${S.cart[x.u]} в заявке</span><button data-q="${i}" data-d="1">+</button></div>`
-      : `<button class="btn grow" data-add="${i}">Добавить в заявку</button>`}</div>`;
-  $('#sheetwrap').classList.add('on'); S.sheet = i;
+    <a class="link" href="${CFG.site + x.u}" target="_blank" rel="noopener">Открыть на сайте ${ic('arrow')}</a>`,
+    `<button class="fav ${fav ? 'on' : ''}" data-fav="${i}" aria-label="В избранное">${ic('heart')}</button>
+    ${S.cart[x.u] ? `<div class="qty big"><button data-q="${i}" data-d="-1">−</button><span>${S.cart[x.u]} в заявке</span><button data-q="${i}" data-d="1">+</button></div>`
+      : `<button class="btn grow" data-add="${i}">Добавить в заявку</button>`}`);
+  S.sheet = i;
 }
 function closeSheet() { $('#sheetwrap').classList.remove('on'); S.sheet = null; }
 
@@ -261,22 +434,22 @@ function addToCart(i, d = 1) {
   const x = S.cat[i]; const q = (S.cart[x.u] || 0) + d;
   if (q <= 0) delete S.cart[x.u]; else S.cart[x.u] = Math.min(q, 99);
   save();
-  if (d > 0 && q === 1) toast('Добавлено в заявку');
+  if (d > 0 && q === 1) toast('Добавили в заявку');
   if (S.sheet != null) openProduct(S.sheet);
-  const y = window.scrollY; render(); window.scrollTo(0, y);
+  rerender(); updBadge(d > 0);
 }
 
 async function sendOrder(form) {
   const fd = new FormData(form);
   const phone = normPhone(fd.get('phone'));
-  if (!phone) { toast('Проверьте номер телефона'); return; }
+  if (!phone) { toast('Проверь номер телефона'); return; }
   const shopId = fd.get('shop');
-  if (!shopId) { toast('Выберите винотеку'); return; }
+  if (!shopId) { toast('Выбери винотеку'); return; }
   const shop = S.shops.find(s => String(s.id) === String(shopId));
-  const items = Object.entries(S.cart).map(([u, q]) => ({ u, q, n: S.byU[u].n, a: S.byU[u].a, p: S.byU[u].p }));
+  const items = Object.entries(S.cart).map(([u, q]) => ({ u, q, n: S.byU[u].n, a: S.byU[u].a, p: S.byU[u].p, pv: S.byU[u].pv }));
   const no = String(Date.now()).slice(-6);
   const to = CFG.emailByShop[shopId] || CFG.emailDefault;
-  const list = items.map((it, k) => `${k + 1}. ${it.n} (арт. ${it.a}) × ${it.q} — ${rub(it.p * it.q)}`).join('\n');
+  const list = items.map((it, k) => `${k + 1}. ${it.n} (арт. ${it.a}) × ${it.q} — ${rub(it.p * it.q)}${it.pv ? ` (по карте ${rub(it.pv * it.q)})` : ''}`).join('\n');
   const btn = $('#send'); btn.disabled = true; btn.textContent = 'Отправляем…';
   if (window.MV_DEMO) { await new Promise(r => setTimeout(r, 600)); toast('Демо-режим: письмо не отправлено'); } else try {
     const r = await fetch('https://formsubmit.co/ajax/' + to, {
@@ -284,7 +457,8 @@ async function sendOrder(form) {
       body: JSON.stringify({
         _subject: `Заявка №${no} из приложения: ${shop.description}`, _template: 'box', _captcha: 'false',
         'Заявка': '№' + no, 'Винотека': shop.description, 'Имя': fd.get('name'), 'Телефон': phone,
-        'Товары': list, 'Сумма ориентировочно': rub(cartSum()), 'Комментарий': fd.get('comment') || '—',
+        'Товары': list, 'Сумма ориентировочно': rub(cartSum()) + (cartSumCard() < cartSum() ? ` (по карте ${rub(cartSumCard())})` : ''), 'Комментарий': fd.get('comment') || '—',
+        'Карта друга': S.card ? S.card.code : 'не подключена',
         'Источник': 'Приложение «Мир вкуса»',
       }),
     });
@@ -292,7 +466,7 @@ async function sendOrder(form) {
     if (!r.ok || j.success === 'false' || j.success === false) throw new Error(j.message || 'Ошибка отправки');
   } catch (e) {
     btn.disabled = false; btn.textContent = 'Отправить заявку';
-    toast('Не получилось отправить. Проверьте интернет или позвоните в винотеку.'); return;
+    toast('Не получилось отправить. Проверь интернет или позвони в винотеку.'); return;
   }
   S.orders.unshift({ no, at: Date.now(), shopId, phone, items, sum: cartSum() });
   S.user = { ...(S.user || {}), name: fd.get('name'), phone, city: fd.get('city'), shopId: (S.user && S.user.shopId) || shopId };
@@ -301,67 +475,87 @@ async function sendOrder(form) {
 
 // ---------- События ----------
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-add],[data-open],[data-cat],[data-go],[data-q],[data-fav],[data-close],[data-more],[data-repeat],[data-logout],[data-edit],[data-myshop],[data-install],#sheetwrap');
+  const t = e.target.closest('[data-add],[data-open],[data-cat],[data-go],[data-q],[data-fav],[data-close],[data-more],[data-fmore],[data-repeat],[data-logout],[data-myshop],[data-install],[data-card],[data-qrclose],[data-upqr],[data-uncard],[data-post],[data-href],#sheetwrap');
   if (!t) return;
   if (t.id === 'sheetwrap') { if (e.target === t) closeSheet(); return; }
   const ds = t.dataset;
   if (ds.add != null) { e.stopPropagation(); addToCart(+ds.add, 1); return; }
   if (ds.q != null) { addToCart(+ds.q, +ds.d); return; }
-  if (ds.fav != null) { const u = S.cat[+ds.fav].u; S.fav = S.fav.includes(u) ? S.fav.filter(v => v !== u) : [u, ...S.fav]; save(); openProduct(+ds.fav); return; }
+  if (ds.fav != null) { const u = S.cat[+ds.fav].u; const on = !S.fav.includes(u); S.fav = on ? [u, ...S.fav] : S.fav.filter(v => v !== u); save(); openProduct(+ds.fav); toast(on ? 'Сохранили в избранное' : 'Убрали из избранного'); return; }
   if (ds.close != null) { closeSheet(); return; }
   if (ds.open != null) { openProduct(+ds.open); return; }
+  if (ds.card != null) { S.card ? openQR() : cardSetup(); return; }
+  if (ds.qrclose != null) { $('#qrfull').classList.remove('on'); return; }
+  if (ds.upqr != null) { $('#qrfile').click(); return; }
+  if (ds.uncard != null) { if (confirm('Отвязать карту от приложения? Сама карта и скидка останутся.')) { S.card = null; save(); closeSheet(); render(); } return; }
+  if (ds.post != null) { go('post', { post: ds.post }); return; }
+  if (ds.href) { window.open(ds.href, ds.href.startsWith('tel:') ? '_self' : '_blank', 'noopener'); return; }
   if (ds.cat != null) { S.catSel = ds.cat || null; S.filters = { color: '', sugar: '', country: '' }; S.limit = 60; go('list'); return; }
-  if (ds.more != null) { S.limit = (S.limit || 60) + 60; const y = scrollY; render(); scrollTo(0, y); return; }
+  if (ds.more != null) { S.limit = (S.limit || 60) + 60; rerender(); return; }
+  if (ds.fmore != null) { S.flimit = (S.flimit || 20) + 20; rerender(); return; }
   if (ds.repeat != null) { const o = S.orders[+ds.repeat]; o.items.forEach(it => { if (S.byU[it.u]) S.cart[it.u] = it.q; }); S.ckShop = o.shopId; save(); go('cart'); return; }
   if (ds.logout != null) { if (confirm('Выйти из кабинета? История заявок на этом телефоне сохранится.')) { S.user = null; save(); render(); } return; }
-  if (ds.edit != null) { S.user = { ...S.user, _edit: 1 }; const u = S.user; S.user = null; render(); const f = $('#login'); f.name.value = u.name; f.phone.value = u.phone; f.city.value = u.city || ''; S._keepShop = u.shopId; return; }
-  if (ds.myshop != null) { S.user.shopId = ds.myshop; S.user.city = cityOf(S.shops.find(s => String(s.id) === ds.myshop)); save(); toast('Винотека сохранена'); render(); return; }
+  if (ds.myshop != null) { S.user.shopId = ds.myshop; S.user.city = cityOf(S.shops.find(s => String(s.id) === ds.myshop)); save(); toast('Запомнили твою винотеку'); rerender(); return; }
   if (ds.install != null) { S.deferredPrompt.prompt(); S.deferredPrompt = null; return; }
-  if (ds.go) { go(ds.go); }
+  if (ds.go) { closeSheet(); go(ds.go); }
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'q') {
     S.q = e.target.value; clearTimeout(S._qt);
     S._qt = setTimeout(() => {
-      if (S.view !== 'list') { S.catSel = null; go('list'); } else render();
+      if (S.view !== 'list') { S.catSel = null; go('list'); } else rerender();
       const q = $('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length);
     }, 300);
   }
 });
-document.addEventListener('change', e => {
+document.addEventListener('change', async e => {
   const t = e.target;
-  if (t.dataset.f) { S.filters[t.dataset.f] = t.value; S.limit = 60; render(); }
-  else if (t.dataset.sort != null) { S.sort = t.value; render(); }
-  else if (t.form && t.form.id === 'ck' && t.name === 'city') { S.ckCity = t.value; S.ckShop = null; const y = scrollY; render(); scrollTo(0, y); }
+  if (t.id === 'qrfile') {
+    const f = t.files[0]; t.value = ''; if (!f) return;
+    try { const code = await decodeShot(f); if (code) setCard(code); else toast('QR не нашёлся. Попробуй скриншот, где код покрупнее.'); }
+    catch (err) { toast('Не получилось прочитать картинку'); }
+    return;
+  }
+  if (t.dataset.f) { S.filters[t.dataset.f] = t.value; S.limit = 60; rerender(); }
+  else if (t.dataset.sort != null) { S.sort = t.value; rerender(); }
+  else if (t.form && t.form.id === 'ck' && t.name === 'city') { S.ckCity = t.value; S.ckShop = null; rerender(); }
   else if (t.form && t.form.id === 'ck' && t.name === 'shop') { S.ckShop = t.value; t.form.querySelectorAll('.shop').forEach(l => l.classList.toggle('on', l.contains(t))); }
 });
 document.addEventListener('submit', e => {
   e.preventDefault(); const f = e.target;
   if (f.id === 'ck') sendOrder(f);
+  if (f.id === 'cardno') { const c = f.code.value.replace(/\s/g, ''); if (c.length < 4) { toast('Номер слишком короткий'); return; } setCard(c); }
   if (f.id === 'login') {
-    const phone = normPhone(f.phone.value); if (!phone) { toast('Проверьте номер телефона'); return; }
-    S.user = { name: f.name.value.trim(), phone, city: f.city.value, shopId: S._keepShop || null }; S._keepShop = null; save(); toast('Готово'); render();
+    const phone = normPhone(f.phone.value); if (!phone) { toast('Проверь номер телефона'); return; }
+    S.user = { ...(S.user || {}), name: f.name.value.trim(), phone, city: f.city.value }; save();
+    toast(S.view === 'data' ? 'Сохранили' : 'Рады знакомству'); go('me');
   }
 });
-window.addEventListener('popstate', ev => { if (S.sheet != null) { closeSheet(); return; } S.view = ev.state?.v || 'home'; render(); });
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.deferredPrompt = e; if (S.view === 'me') render(); });
+window.addEventListener('popstate', ev => {
+  if ($('#qrfull').classList.contains('on')) { $('#qrfull').classList.remove('on'); }
+  if (S.sheet != null || $('#sheetwrap').classList.contains('on')) { closeSheet(); }
+  S.view = ev.state?.v || 'home'; S.post = ev.state?.post; render();
+});
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.deferredPrompt = e; if (S.view === 'me') rerender(); });
 
 // ---------- Старт ----------
 function ageGate() {
   if (LS.get('age', false)) return Promise.resolve();
   return new Promise(res => {
     const d = document.createElement('div'); d.className = 'gate';
-    d.innerHTML = `<div><img src="logo.svg" alt="Мир вкуса"><h2>Вам есть 18 лет?</h2><p>Приложение содержит информацию об алкогольной продукции.</p>
-    <button class="btn" id="y">Да, мне есть 18</button><button class="btn ghost" id="n">Нет</button></div>`;
+    d.innerHTML = `<div><img src="logo.svg" alt="Мир вкуса"><h2>Тебе уже есть 18?</h2><p>Здесь про вино и крепкое, поэтому спрашиваем один раз.</p>
+    <button class="btn" id="y">Да, есть</button><button class="btn ghost" id="n">Нет</button></div>`;
     document.body.appendChild(d);
     d.querySelector('#y').onclick = () => { LS.set('age', true); d.remove(); res(); };
-    d.querySelector('#n').onclick = () => { d.querySelector('p').textContent = 'К сожалению, приложение доступно только совершеннолетним.'; };
+    d.querySelector('#n').onclick = () => { d.querySelector('p').textContent = 'Тогда увидимся позже. Приложение только для совершеннолетних.'; };
   });
 }
 (async () => {
   await ageGate();
-  try { await load(); } catch (e) { $('#main').innerHTML = '<div class="empty">Не удалось загрузить каталог. Проверьте интернет и обновите страницу.</div>'; return; }
-  const h = location.hash.slice(1); S.view = ['home', 'fav', 'cart', 'me', 'shops'].includes(h) ? h : 'home';
-  history.replaceState({ v: S.view }, '', '#' + S.view); render();
+  try { await load(); } catch (e) { $('#main').innerHTML = '<div class="empty">Не удалось загрузить каталог. Проверь интернет и обнови страницу.</div>'; return; }
+  const h = location.hash.slice(1);
+  if (h.startsWith('post-')) { S.view = 'post'; S.post = h.slice(5); }
+  else S.view = VIEWS[h] && h !== 'done' ? h : 'home';
+  history.replaceState({ v: S.view, post: S.post }, '', '#' + (S.view === 'post' ? 'post-' + S.post : S.view)); render();
   if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.MV_DATA) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

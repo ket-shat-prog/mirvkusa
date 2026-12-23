@@ -36,7 +36,11 @@ def listing(c):
             y = {'u': m.group(1), 'n': re.sub(r'\s+', ' ', txt(m.group(2))), 'p': num(pr.group(1)) if pr else None,
                  'i': img.group(1) if img else '', 'a': art.group(1) if art else '', 'c': c,
                  'd': [txt(x) for x in re.findall(r'product-item__color"\s*>(.*?)</span>', cd, re.S) if txt(x)]}
-            if old and num(old.group(1)): y['po'] = num(old.group(1))
+            vip = re.search(r'price__vip"\s*>\s*<span>(.*?)</span>', cd, re.S)
+            if vip and num(vip.group(1)):          # цена по скидочной карте: обычная цена = зачёркнутая
+                y['pv'] = num(vip.group(1))
+                if y['p'] is None and old: y['p'] = num(old.group(1))
+            elif old and num(old.group(1)): y['po'] = num(old.group(1))
             items.append(y)
         if new == 0: break
         time.sleep(0.5)
