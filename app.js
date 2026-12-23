@@ -12,6 +12,9 @@ const CFG = {
     // 17489: 'premiumwine.nsk@example.ru',
   },
   phone: '+7 (905) 076-20-62',
+  // Адрес веб-приложения Google Apps Script со статистикой покупок (см. scripts/apps_script.gs). Пусто = показываем пример.
+  statsApi: '',
+  salt: 'mirvkusa-2026',   // должна совпадать с SALT в apps_script.gs
 };
 // Уровни карты: сумма покупок в винотеках → скидка
 const LEVELS = [
@@ -107,8 +110,8 @@ async function load() {
 }
 
 // ---------- Рендер ----------
-const VIEWS = { home: vHome, list: vList, feed: vFeed, post: vPost, cart: vCart, me: vMe, orders: vOrders, fav: vFav, data: vData, levels: vLevels, shops: vShops, done: vDone };
-const TAB_OF = { post: 'feed', orders: 'me', fav: 'me', data: 'me', levels: 'me', shops: 'me', done: 'cart' };
+const VIEWS = { home: vHome, list: vList, feed: vFeed, post: vPost, cart: vCart, me: vMe, orders: vOrders, fav: vFav, data: vData, levels: vLevels, shops: vShops, done: vDone, year: vYear };
+const TAB_OF = { year: 'me', post: 'feed', orders: 'me', fav: 'me', data: 'me', levels: 'me', shops: 'me', done: 'cart' };
 function render(anim = true) {
   const v = VIEWS[S.view] ? S.view : 'home';
   const tab = TAB_OF[v] || v;
@@ -140,7 +143,7 @@ function loyaltyCard() {
       ${c ? `<div class="qrbox">${qrSvg(c.code)}</div>` : `<div class="qrbox empty">Здесь будет твой QR-код</div>`}
       <div class="lr">
         <div class="pct">3–10%<small>скидка</small></div>
-        ${c ? `<div class="nm">${esc(u?.name || 'Твоя карта')}</div><div class="no">по номеру ${esc(u.phone)}</div>`
+        ${c ? `<div class="nm">${esc(u?.name || 'Твоя карта')}</div><div class="no">${esc(u.phone)}</div>`
       : `<div class="nm2">в любой винотеке сети</div><span class="cta">Войти по номеру</span>`}
       </div>
     </div>
@@ -186,6 +189,137 @@ async function decodeShot(file) {
 }
 function setCard(code) { S.card = { code: String(code).trim(), at: Date.now() }; save(); closeSheet(); toast('Карта подключена'); render(); }
 
+
+// ---------- Мой винный год ----------
+const MONTHS = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+async function clientId() {
+  const code = cardCode(); if (!code || !crypto.subtle) return null;
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code + CFG.salt));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 24);
+}
+// строки покупок: {d: дата ISO, sh: винотека, a: артикул, n: название, q: кол-во, s: сумма}
+async function loadStats() {
+  if (S.stats && S.stats.for === cardCode()) return S.stats;
+  let rows = null, demo = false;
+  if (CFG.statsApi) {
+    try { const id = await clientId(); const r = await fetch(CFG.statsApi + '?id=' + id); const j = await r.json(); rows = j.rows || []; } catch (e) { rows = null; }
+  }
+  if (!rows) { rows = demoRows(); demo = true; }
+  S.stats = { for: cardCode(), demo, rows, ...calcStats(rows) };
+  return S.stats;
+}
+function demoRows() {      // пример, пока касса не подключена: одинаковый для одного номера
+  let seed = [...(cardCode() || '7')].reduce((a, c) => a * 31 + c.charCodeAt(0) >>> 0, 7);
+  const rnd = () => (seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296;
+  const pool = S.cat.filter(x => ['vino', 'shampanskoe', 'gastronomiya', 'konyak'].includes(x.c));
+  const fav = pool.filter(x => x.co === pool[Math.floor(rnd() * pool.length)].co);
+  const shops = S.shops.filter(s => cityOf(s) === (S.user?.city || 'Новосибирск')); const y = new Date().getFullYear();
+  const rows = [];
+  for (let m = 0; m < 12; m++) {
+    const visits = m === 11 ? 3 : m === 1 || m === 2 ? 2 : Math.floor(rnd() * 2.2);
+    for (let v = 0; v < visits; v++) {
+      const day = 1 + Math.floor(rnd() * 27); const sh = (shops[Math.floor(rnd() * shops.length)] || S.shops[0]);
+      const n = 1 + Math.floor(rnd() * 3);
+      for (let k = 0; k < n; k++) {
+        const x = (rnd() < .55 && fav.length ? fav : pool)[Math.floor(rnd() * (rnd() < .55 && fav.length ? fav.length : pool.length))] || pool[0];
+        const q = rnd() < .8 ? 1 : 2;
+        rows.push({ d: new Date(y, m, day, 19).toISOString(), sh: sh.description, a: x.a, n: x.n, q, s: (x.pv || x.p) * q });
+      }
+    }
+  }
+  return rows;
+}
+function topOf(map) { return Object.entries(map).sort((a, b) => b[1] - a[1])[0] || null; }
+function calcStats(rows) {
+  const y = new Date().getFullYear();
+  const yr = rows.filter(r => new Date(r.d).getFullYear() === y);
+  const byA = {}; S.cat.forEach(x => { if (x.a) byA[x.a] = x; });
+  const sum = rows.reduce((a, r) => a + (+r.s || 0), 0);
+  const ysum = yr.reduce((a, r) => a + (+r.s || 0), 0);
+  const bottles = yr.reduce((a, r) => a + (+r.q || 1), 0);
+  const visits = new Set(yr.map(r => r.d.slice(0, 10) + r.sh)).size;
+  const country = {}, grape = {}, color = {}, cat = {}, shop = {}, month = Array.from({ length: 12 }, () => ({ q: 0, s: 0, items: [] })), item = {};
+  yr.forEach(r => {
+    const x = byA[r.a]; const q = +r.q || 1; const m = new Date(r.d).getMonth();
+    month[m].q += q; month[m].s += +r.s || 0; month[m].items.push(r);
+    shop[r.sh] = (shop[r.sh] || 0) + 1; item[r.n] = (item[r.n] || 0) + q;
+    if (!x) return;
+    if (x.co) country[x.co] = (country[x.co] || 0) + q;
+    if (x.gr) x.gr.split(',').map(g => g.trim()).filter(Boolean).forEach(g => grape[g] = (grape[g] || 0) + q);
+    if (x.d?.[0] && ['Белое', 'Красное', 'Розовое', 'Оранжевое'].includes(x.d[0])) color[x.d[0]] = (color[x.d[0]] || 0) + q;
+    cat[x.c] = (cat[x.c] || 0) + q;
+  });
+  const lvl = [...LEVELS].reverse().find(l => sum >= l.from) || null;
+  const next = LEVELS.find(l => sum < l.from) || null;
+  const bestM = month.reduce((b, m, k) => m.q > (b ? month[b].q : 0) ? k : b, null);
+  const bought = new Set(rows.map(r => r.a));
+  const tc = topOf(country), tg = topOf(grape);
+  const recs = S.cat.filter(x => !bought.has(x.a) && (x.c === 'vino' || x.c === 'shampanskoe') && ((tg && (x.gr || '').includes(tg[0])) || (tc && x.co === tc[0])))
+    .sort((a, b) => (b.pv ? 1 : 0) - (a.pv ? 1 : 0)).slice(0, 8);
+  return { year: y, sum, ysum, bottles, visits, lvl, next, month, bestM, country: tc, grape: tg, color: topOf(color), cat: topOf(cat), shop: topOf(shop), item: topOf(item), recs };
+}
+
+function vYear() {
+  const st = S.stats;
+  if (!st || st.for !== cardCode()) {
+    loadStats().then(() => { if (S.view === 'year') render(); });
+    return backTo('me', 'Мой винный год') + '<div class="skel" style="margin-top:10px"></div>';
+  }
+  const pct = st.next ? Math.min(100, Math.round(st.sum / st.next.from * 100)) : 100;
+  return backTo('me', 'Мой винный год') + `
+  ${st.demo ? `<div class="demo">Это пример. Настоящие покупки появятся здесь, как только подключим кассы винотек.</div>` : ''}
+  <button class="wrap press" data-wrap><span class="wy">${st.year}</span><span><b>Итоги года</b><small>${st.bottles} ${plural(st.bottles, 'бутылка', 'бутылки', 'бутылок')} · ${st.visits} ${plural(st.visits, 'визит', 'визита', 'визитов')}</small></span>${ic('arrow')}</button>
+  <div class="lvlcard">
+    <div class="lh"><span>Твой уровень</span><b>${st.lvl ? st.lvl.n + ' · ' + st.lvl.p + '%' : 'Скоро первая скидка'}</b></div>
+    <div class="prog"><i style="width:${pct}%"></i></div>
+    <div class="lf"><span>Покупок на ${rub(st.sum)}</span><span>${st.next ? 'до ' + st.next.p + '% осталось ' + rub(st.next.from - st.sum) : 'Максимальная скидка'}</span></div>
+  </div>
+  <h2 class="sec">Винный календарь</h2>
+  <div class="cal">${st.month.map((m, k) => `<button class="mo ${m.q ? 'on' : ''} ${k === st.bestM ? 'best' : ''}" data-month="${k}"><span>${MONTHS[k].slice(0, 3)}</span><b>${m.q || '·'}</b><small>${m.q ? plural(m.q, 'бутылка', 'бутылки', 'бутылок') : ''}</small></button>`).join('')}</div>
+  <div class="facts">
+    ${st.country ? `<div class="fact"><small>Любимая страна</small><b>${esc(st.country[0])}</b></div>` : ''}
+    ${st.grape ? `<div class="fact"><small>Сорт года</small><b>${esc(st.grape[0])}</b></div>` : ''}
+    ${st.color ? `<div class="fact"><small>Чаще всего</small><b>${esc(st.color[0])}</b></div>` : ''}
+    ${st.shop ? `<div class="fact"><small>Твоя винотека</small><b>${esc(shopName({ description: st.shop[0] }))}</b></div>` : ''}
+  </div>
+  ${st.recs.length ? `<h2 class="sec">Тебе может понравиться</h2><p class="sub">Подобрали по тому, что ты уже брал${st.grape ? ': ' + esc(st.grape[0]) : ''}${st.country ? ', ' + esc(st.country[0]) : ''}</p><div class="row">${st.recs.map(card).join('')}</div>` : ''}`;
+}
+function openMonth(k) {
+  const m = S.stats.month[k];
+  openSheet(`<h2 class="disp">${MONTHS[k]}</h2>
+    ${m.items.length ? `<p class="muted">${m.q} ${plural(m.q, 'бутылка', 'бутылки', 'бутылок')} на ${rub(m.s)}</p><div class="lines">${m.items.map(r => {
+      const x = S.cat.find(c => c.a === r.a);
+      return `<div class="line">${x ? `<img src="${img(x.i)}" alt="" data-open="${x._i}">` : ''}<div class="ln"><div>${esc(r.n)}</div><small class="muted">${dt(r.d)} · ${esc(shopName({ description: r.sh }))}</small></div><b>×${r.q}</b></div>`;
+    }).join('')}</div>` : '<p class="muted">В этом месяце без покупок. Бывает.</p>'}`);
+}
+function openWrap() {
+  const st = S.stats; const n = st.year;
+  const slides = [
+    ['p0', `<small>Мир вкуса</small><h1>Твой ${n} в вине</h1><p>Листай, тут всё, что мы вместе успели за год</p>`],
+    ['p1', `<small>За год</small><h1>${st.bottles}</h1><p>${plural(st.bottles, 'бутылка', 'бутылки', 'бутылок')} и ${st.visits} ${plural(st.visits, 'визит', 'визита', 'визитов')} в винотеку. Продавцы уже узнают тебя по походке</p>`],
+    st.country && ['p3', `<small>Любимая страна</small><h1>${esc(st.country[0])}</h1><p>${st.country[1]} ${plural(st.country[1], 'бутылка', 'бутылки', 'бутылок')} оттуда. Почти гражданство</p>`],
+    st.grape && ['p4', `<small>Сорт года</small><h1>${esc(st.grape[0])}</h1><p>Встречался тебе чаще остальных. Совпадение? Не думаем</p>`],
+    st.bestM != null && ['p2', `<small>Самый винный месяц</small><h1>${MONTHS[st.bestM]}</h1><p>${st.month[st.bestM].q} ${plural(st.month[st.bestM].q, 'бутылка', 'бутылки', 'бутылок')}. Видимо, было что отметить</p>`],
+    ['p0', `<small>Твой уровень</small><h1>${st.lvl ? esc(st.lvl.n) : 'Новичок'}</h1><p>${st.lvl ? 'Скидка ' + st.lvl.p + '% по карте. ' : ''}${st.next ? 'До ' + st.next.p + '% осталось ' + rub(st.next.from - st.sum) : 'Выше только звёзды'}</p>`],
+    ['p1', `<small>В ${n + 1} попробуй</small><h1>${st.recs[0] ? esc(st.recs[0].n.split(/\s\d/)[0]) : 'Что-то новое'}</h1><p>Подобрали по твоему году. Остальное в разделе «Тебе может понравиться»</p>`],
+  ].filter(Boolean);
+  let k = 0, t;
+  const el = $('#wrapv'); el.classList.add('on');
+  const show = () => {
+    clearTimeout(t);
+    el.innerHTML = `<div class="bars">${slides.map((_, j) => `<i class="${j < k ? 'f' : j === k ? 'a' : ''}"></i>`).join('')}</div>
+      <button class="x" data-wclose aria-label="Закрыть">${ic('x')}</button>
+      <div class="slide ${slides[k][0]}">${slides[k][1]}</div>`;
+    t = setTimeout(() => { if (k < slides.length - 1) { k++; show(); } }, 5000);
+  };
+  el.onclick = e => {
+    if (e.target.closest('[data-wclose]')) { clearTimeout(t); el.classList.remove('on'); return; }
+    if (e.clientX < innerWidth / 3) k = Math.max(0, k - 1); else if (k < slides.length - 1) k++; else { clearTimeout(t); el.classList.remove('on'); return; }
+    show();
+  };
+  show();
+}
+
 // ---------- Экраны ----------
 function card(x) {
   const inCart = S.cart[x.u];
@@ -220,6 +354,7 @@ function vHome() {
   <header class="top"><div class="hi">Привет${u?.name ? ', ' + esc(u.name.split(' ')[0]) : ''}<small>${u?.city ? 'Твой город: ' + esc(u.city) : 'Мир вкуса и Premium Wine'}</small></div>
     <button class="pill" data-go="shops">${ic('pin')} Винотеки</button></header>
   ${loyaltyCard()}
+  ${S.user ? `<button class="yr press" data-go="year"><span><b>Мой винный год</b><small>Календарь, итоги и что попробовать дальше</small></span>${ic('arrow')}</button>` : ''}
   <label class="search"><input id="q" type="search" placeholder="Найти вино, сорт, страну" value="${esc(S.q)}" enterkeyhint="search"></label>
   ${S.feed.length ? `<section><h2 class="sec">Лента<button data-go="feed">Все статьи</button></h2>
     <div class="frow">${S.feed.slice(0, 6).map((a, k) => cover(a, k)).join('')}</div></section>` : ''}
@@ -342,6 +477,7 @@ function vMe() {
   return `<h1 class="ttl">Кабинет</h1>${head}
   <div class="plates">
     ${cardPlate}
+    ${u ? plate('star', 'Мой винный год', 'Покупки, календарь и итоги года', 'data-go="year"', 'wide dark') : ''}
     ${plate('bag', 'Мои заявки', S.orders.length ? 'Последняя ' + dt(S.orders[0].at) : 'Пока ни одной', 'data-go="orders"', '', S.orders.length || '')}
     ${plate('heart', 'Избранное', S.fav.length ? 'Сохранённые позиции' : 'Сердечко в карточке товара', 'data-go="fav"', '', S.fav.length || '')}
     ${plate('percent', 'Уровни скидки', '3%, 5% и 10%', 'data-go="levels"')}
@@ -350,7 +486,7 @@ function vMe() {
     ${plate('pin', 'Винотеки', S.shops.length + ' адресов в ' + cities().length + ' городах', 'data-go="shops"')}
     ${plate('send', 'Наш канал', 'Новости и дегустации', `data-href="${CFG.channel}"`)}
     ${plate('phone', 'Позвонить', CFG.phone, `data-href="${tel(CFG.phone)}"`)}
-    ${plate('globe', 'Сайт', 'mir-vkusa.ru', `data-href="${CFG.site}"`, u ? 'wide dark' : 'dark')}
+    ${plate('globe', 'Сайт', 'mir-vkusa.ru', `data-href="${CFG.site}"`, u ? 'wide' : '')}
   </div>
   ${installBlock()}
   ${u ? `<button class="out" data-logout>Выйти</button>` : ''}`;
@@ -476,7 +612,7 @@ async function sendOrder(form) {
 
 // ---------- События ----------
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-add],[data-open],[data-cat],[data-go],[data-q],[data-fav],[data-close],[data-more],[data-fmore],[data-repeat],[data-logout],[data-myshop],[data-install],[data-card],[data-qrclose],[data-upqr],[data-uncard],[data-post],[data-href],#sheetwrap');
+  const t = e.target.closest('[data-add],[data-open],[data-cat],[data-go],[data-q],[data-fav],[data-close],[data-more],[data-fmore],[data-repeat],[data-logout],[data-myshop],[data-install],[data-card],[data-qrclose],[data-upqr],[data-uncard],[data-post],[data-href],[data-month],[data-wrap],#sheetwrap');
   if (!t) return;
   if (t.id === 'sheetwrap') { if (e.target === t) closeSheet(); return; }
   const ds = t.dataset;
@@ -490,6 +626,8 @@ document.addEventListener('click', e => {
   if (ds.upqr != null) { $('#qrfile').click(); return; }
   if (ds.uncard != null) { if (confirm('Отвязать карту от приложения? Сама карта и скидка останутся.')) { S.card = null; save(); closeSheet(); render(); } return; }
   if (ds.post != null) { go('post', { post: ds.post }); return; }
+  if (ds.month != null) { openMonth(+ds.month); return; }
+  if (ds.wrap != null) { openWrap(); return; }
   if (ds.href) { window.open(ds.href, ds.href.startsWith('tel:') ? '_self' : '_blank', 'noopener'); return; }
   if (ds.cat != null) { S.catSel = ds.cat || null; S.filters = { color: '', sugar: '', country: '' }; S.limit = 60; go('list'); return; }
   if (ds.more != null) { S.limit = (S.limit || 60) + 60; rerender(); return; }
@@ -528,7 +666,7 @@ document.addEventListener('submit', e => {
   if (f.id === 'cardno') { const c = f.code.value.replace(/\s/g, ''); if (c.length < 4) { toast('Номер слишком короткий'); return; } setCard(c); }
   if (f.id === 'login') {
     const phone = normPhone(f.phone.value); if (!phone) { toast('Проверь номер телефона'); return; }
-    S.user = { ...(S.user || {}), name: f.name.value.trim(), phone, city: f.city.value }; save();
+    S.user = { ...(S.user || {}), name: f.name.value.trim(), phone, city: f.city.value }; S.stats = null; save();
     toast(S.view === 'data' ? 'Сохранили' : 'Рады знакомству'); go('me');
   }
 });
