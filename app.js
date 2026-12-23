@@ -589,7 +589,7 @@ async function sendOrder(form) {
   const to = CFG.emailByShop[shopId] || CFG.emailDefault;
   const list = items.map((it, k) => `${k + 1}. ${it.n} (арт. ${it.a}) × ${it.q} — ${rub(it.p * it.q)}${it.pv ? ` (по карте ${rub(it.pv * it.q)})` : ''}`).join('\n');
   const btn = $('#send'); btn.disabled = true; btn.textContent = 'Отправляем…';
-  const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 20000);
+  const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 12000);
   if (window.MV_DEMO) { await new Promise(r => setTimeout(r, 600)); toast('Демо-режим: письмо не отправлено'); } else try {
     if (CFG.api) {
       const r = await fetch(CFG.api, { signal: ctl.signal, method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({
@@ -598,20 +598,7 @@ async function sendOrder(form) {
         items: items.map(it => ({ n: it.n, a: it.a, q: it.q, s: rub(it.p * it.q) + (it.pv ? ` (по карте ${rub(it.pv * it.q)})` : '') })),
       }) });
       const j = await r.json(); if (!j.ok) throw new Error(j.error || 'Ошибка отправки');
-    } else {
-    const r = await fetch('https://formsubmit.co/ajax/' + to, { signal: ctl.signal,
-      method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({
-        _subject: `Заявка №${no} из приложения: ${shop.description}`, _template: 'box', _captcha: 'false',
-        'Заявка': '№' + no, 'Винотека': shop.description, 'Имя': fd.get('name'), 'Телефон': phone,
-        'Товары': list, 'Сумма ориентировочно': rub(cartSum()) + (cartSumCard() < cartSum() ? ` (по карте ${rub(cartSumCard())})` : ''), 'Комментарий': fd.get('comment') || '—',
-        'Карта друга': phone,
-        'Источник': 'Приложение «Мир вкуса»',
-      }),
-    });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok || j.success === 'false' || j.success === false) throw new Error(j.message || 'Ошибка отправки');
-    }
+    } else throw new Error('Сервис заявок ещё не подключён');
   } catch (e) {
     btn.disabled = false; btn.textContent = 'Отправить заявку';
     clearTimeout(tm); sendFallback({ no, shop, to, phone, name: fd.get('name'), list, comment: fd.get('comment') }); return;
