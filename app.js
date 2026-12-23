@@ -140,7 +140,7 @@ function loyaltyCard() {
       <div class="lr">
         <div class="pct">3–10%<small>скидка</small></div>
         ${c ? `<div class="nm">${esc(u?.name || 'Твоя карта')}</div>${c.code.length <= 20 ? `<div class="no">№ ${esc(c.code)}</div>` : ''}`
-      : `<div class="nm">в любой винотеке сети</div><span class="cta">Подключить карту</span>`}
+      : `<div class="nm2">в любой винотеке сети</div><span class="cta">Подключить карту</span>`}
       </div>
     </div>
     <div class="hint">${c ? 'Нажми, чтобы показать код на кассе' : 'QR берём из бота «Мир вкуса» в Телеграме'}</div>
