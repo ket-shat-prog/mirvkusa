@@ -343,8 +343,8 @@ table{width:100%;border-collapse:collapse;font-size:14px;margin-bottom:12px}td{p
 
 /* ===== стекло, как в референсе ===== */
 :root{--gl:rgba(255,251,245,.46);--gl2:rgba(255,251,245,.62);--glb:rgba(255,255,255,.6);--gls:0 14px 34px -20px rgba(42,27,30,.38);--glf:blur(22px) saturate(1.5)}
-html{background:var(--bg)}
-body::before,.vghost::before{content:"";position:fixed;inset:-10%;z-index:-1;pointer-events:none;
+html{background:var(--bg);overflow-x:hidden}
+body::before,.vghost::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
  background:radial-gradient(42% 32% at 10% 6%,rgba(107,30,33,.42),transparent 70%),radial-gradient(38% 28% at 95% 28%,rgba(184,146,90,.5),transparent 70%),
  radial-gradient(44% 32% at 15% 64%,rgba(184,146,90,.34),transparent 70%),radial-gradient(40% 30% at 92% 88%,rgba(107,30,33,.34),transparent 70%),var(--bg)}
 #main{background:transparent}
