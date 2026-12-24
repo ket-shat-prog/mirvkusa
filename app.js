@@ -1,4 +1,4 @@
-/* Мир вкуса — веб-приложение (PWA). Без сервера: каталог из catalog.json, лента из feed.json, заявки уходят письмом через FormSubmit. */
+/* Мир вкуса — веб-приложение (PWA). Без сервера: каталог из catalog.json, статьи из articles.json, заявки уходят письмом через FormSubmit. */
 'use strict';
 
 // ---------- Настройки ----------
@@ -19,8 +19,8 @@ const CFG = {
 };
 // Уровни карты: сумма покупок в винотеках → скидка
 const LEVELS = [
-  { n: 'Знакомый', p: 3, from: 10000, t: 'Набралось покупок на 10 000 ₽. Дальше каждый чек на 3% легче.' },
-  { n: 'Хороший друг', p: 5, from: 50000, t: 'От 50 000 ₽ покупок. Видимся часто, и скидка это чувствует.' },
+  { n: 'Любитель', p: 3, from: 10000, t: 'От 10 000 ₽ покупок. Уже знаешь, чем брют отличается от экстра брюта.' },
+  { n: 'Почти сомелье', p: 5, from: 50000, t: 'От 50 000 ₽ покупок. Узнаёшь сорт по аромату, хотя бы иногда.' },
   { n: 'Золотце наше', p: 10, from: 100000, t: 'От 100 000 ₽ покупок. Максимальная скидка и наше отдельное уважение.' },
 ];
 
@@ -34,26 +34,31 @@ const CAT_NAME = Object.fromEntries(CATS);
 
 // ---------- Иконки ----------
 const IP = {
-  plus: '<path d="M12 5v14M5 12h14"/>',
-  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
-  heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
-  x: '<path d="M6 6l12 12M18 6 6 18"/>',
-  back: '<path d="m15 5-7 7 7 7"/>',
-  pin: '<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
-  bag: '<path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/>',
-  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
-  store: '<path d="M4 10v10h16V10M3 10l2-6h14l2 6H3z"/><path d="M10 20v-5h4v5"/>',
-  star: '<path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8 6.6 19.7l1.1-6.1L3.2 9.4l6.1-.8z"/>',
-  phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
-  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
-  qr: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/>',
-  edit: '<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13 7 4 4"/>',
-  percent: '<path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>',
-  send: '<path d="M21 3 3 10.5l7 2.5 2.5 7z"/><path d="m10 13 4-4"/>',
-  read: '<rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/>',
-  arrow: '<path d="M7 17 17 7M8 7h9v9"/>',
-  upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
-  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  plus: '<path d="M12 5.5v13M5.5 12h13"/>',
+  check: '<path d="m5.5 12.5 4 4 9-9"/>',
+  heart: '<path d="M12 19.5s-7-4.3-7-9.6A3.9 3.9 0 0 1 12 7.6a3.9 3.9 0 0 1 7 2.3c0 5.3-7 9.6-7 9.6z"/>',
+  bookmark: '<path d="M6.5 4.5h11v15l-5.5-3.8-5.5 3.8z"/>',
+  share: '<path d="M12 15V4M8 7.5 12 4l4 3.5"/><path d="M6 11.5v7a1.5 1.5 0 0 0 1.5 1.5h9a1.5 1.5 0 0 0 1.5-1.5v-7"/>',
+  x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+  back: '<path d="M14.5 5.5 8 12l6.5 6.5"/>',
+  pin: '<path d="M12 20.5s-6.5-5.7-6.5-11a6.5 6.5 0 0 1 13 0c0 5.3-6.5 11-6.5 11z"/><circle cx="12" cy="9.5" r="2.3"/>',
+  bag: '<path d="M5.5 8h13l-1 12.5h-11L5.5 8z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/>',
+  user: '<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c1.3-3.3 3.8-5 7-5s5.7 1.7 7 5"/>',
+  store: '<path d="M4.5 10v9.5h15V10"/><path d="M3.5 10 5.5 4.5h13l2 5.5"/><path d="M3.5 10a2.8 2.8 0 0 0 5.7 0 2.8 2.8 0 0 0 5.6 0 2.8 2.8 0 0 0 5.7 0"/><path d="M10 19.5v-4.5h4v4.5"/>',
+  star: '<path d="m12 3.8 2.5 5.1 5.6.8-4 3.9 1 5.6-5.1-2.7-5 2.7.9-5.6-4-3.9 5.6-.8z"/>',
+  phone: '<path d="M6.5 4h3l1.5 4.2-2 1.3a10.5 10.5 0 0 0 5.5 5.5l1.3-2 4.2 1.5v3a2 2 0 0 1-2 2A15.5 15.5 0 0 1 4.5 6a2 2 0 0 1 2-2z"/>',
+  globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.3 2.4 3.5 5.2 3.5 8.5s-1.2 6.1-3.5 8.5c-2.3-2.4-3.5-5.2-3.5-8.5s1.2-6.1 3.5-8.5z"/>',
+  qr: '<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><path d="M14 14h2.5v2.5H14zM17.5 17.5H20V20h-2.5zM14 19.5h1.5M19.5 14H20"/>',
+  edit: '<path d="M4.5 19.5h4l10-10-4-4-10 10v4z"/><path d="m13 7 4 4"/>',
+  percent: '<path d="M18 6 6 18"/><circle cx="7.5" cy="7.5" r="2.3"/><circle cx="16.5" cy="16.5" r="2.3"/>',
+  send: '<path d="M20.5 3.5 3.5 10.5l7 2.5 2.5 7z"/><path d="m10.5 13 3.5-3.5"/>',
+  read: '<path d="M12 6.5C10.3 5 7.8 4.5 4 4.5v13c3.8 0 6.3.5 8 2 1.7-1.5 4.2-2 8-2v-13c-3.8 0-6.3.5-8 2z"/><path d="M12 6.5v13"/>',
+  arrow: '<path d="M7.5 16.5 16.5 7.5M9 7.5h7.5V15"/>',
+  next: '<path d="M9.5 5.5 16 12l-6.5 6.5"/>',
+  glass: '<path d="M7.5 3.5h9c.3 4.5-.8 8-4.5 8.5-3.7-.5-4.8-4-4.5-8.5z"/><path d="M12 12v8M8.5 20.5h7"/>',
+  calendar: '<rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
+  upload: '<path d="M12 15.5V4.5M7.5 8.5 12 4l4.5 4.5"/><path d="M4.5 15.5v3a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-3"/>',
+  sun: '<circle cx="12" cy="12" r="3.8"/><path d="M12 2.5v2M12 19.5v2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M2.5 12h2M19.5 12h2M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24">${IP[n]}</svg>`;
 
@@ -69,15 +74,19 @@ const S = {
   user: LS.get('user', null),        // {name, phone, city, shopId}
   orders: LS.get('orders', []),
   card: LS.get('card', null),        // {code}
+  saved: LS.get('saved', []),        // id статей
   view: 'home', q: '', catSel: null, filters: { color: '', sugar: '', country: '' }, sort: 'pop',
 };
-const save = () => { LS.set('cart', S.cart); LS.set('fav', S.fav); LS.set('user', S.user); LS.set('orders', S.orders); LS.set('card', S.card); };
+const save = () => { LS.set('saved', S.saved); LS.set('cart', S.cart); LS.set('fav', S.fav); LS.set('user', S.user); LS.set('orders', S.orders); LS.set('card', S.card); };
 
 // ---------- Утилиты ----------
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const rub = n => n == null ? '' : n.toLocaleString('ru-RU') + '\u00a0₽';
 const img = p => p ? (p.startsWith('http') ? p : CFG.site + p) : '';
+// фото бутылки без фона: свой файл в b/, иначе фото с сайта, при ошибке силуэт
+const pic = x => x.b ? `b/${x.b}.webp` : img(x.i);
+const PH = "this.onerror=null;this.src='img/bottle.svg'";
 const cityOf = s => { const m = s.description.match(/(?:г\.|пгт)\s*([^,]+?)(?:,|\s+ул)/); return m ? m[1].trim().replace('Киселевск', 'Киселёвск') : 'Другое'; };
 const cartCount = () => Object.values(S.cart).reduce((a, b) => a + b, 0);
 const cartSum = () => Object.entries(S.cart).reduce((a, [u, q]) => a + (S.byU[u]?.p || 0) * q, 0);
@@ -97,13 +106,13 @@ function qrSvg(text) {
 
 // ---------- Загрузка данных ----------
 async function load() {
-  if (window.MV_DATA) { S.cat = MV_DATA.catalog; S.shops = MV_DATA.shops; S.feed = MV_DATA.feed || []; }
+  if (window.MV_DATA) { S.cat = MV_DATA.catalog; S.shops = MV_DATA.shops; S.arts = MV_DATA.articles || []; }
   else {
-    const [c, s, f] = await Promise.all([
+    const [c, s, a] = await Promise.all([
       fetch('catalog.json').then(r => r.json()), fetch('shops.json').then(r => r.json()),
-      fetch('feed.json').then(r => r.json()).catch(() => ({ items: [] })),
+      fetch('articles.json').then(r => r.json()).catch(() => ({ items: [] })),
     ]);
-    S.cat = c.items; S.shops = s; S.updated = c.updated; S.feed = f.items || [];
+    S.cat = c.items; S.shops = s; S.updated = c.updated; S.arts = a.items || [];
   }
   S.cat.forEach((x, i) => { x._i = i; S.byU[x.u] = x; });
   for (const u of Object.keys(S.cart)) if (!S.byU[u]) delete S.cart[u];
@@ -113,25 +122,69 @@ async function load() {
 // ---------- Рендер ----------
 const VIEWS = { home: vHome, list: vList, feed: vFeed, post: vPost, cart: vCart, me: vMe, orders: vOrders, fav: vFav, data: vData, levels: vLevels, shops: vShops, done: vDone, year: vYear };
 const TAB_OF = { year: 'me', post: 'feed', orders: 'me', fav: 'me', data: 'me', levels: 'me', shops: 'me', done: 'cart' };
-function render(anim = true) {
+// mode: 'v' первое появление со ступенчатой анимацией, 'nav' переход (наверх без ступенек), false тихое обновление
+function render(mode = 'nav') {
   const v = VIEWS[S.view] ? S.view : 'home';
   const tab = TAB_OF[v] || v;
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.v === tab));
   updBadge();
   const main = $('#main');
   main.innerHTML = VIEWS[v]();
-  if (anim) {
-    main.classList.remove('v'); void main.offsetWidth; main.classList.add('v');
+  main.classList.remove('v');
+  if (mode === 'v') {
+    void main.offsetWidth; main.classList.add('v');
     [...main.children].forEach((el, k) => el.style.setProperty('--i', Math.min(k, 8)));
-    window.scrollTo(0, 0);
-  } else main.classList.remove('v');
+  }
+  if (mode) window.scrollTo(0, 0);
   main.querySelectorAll('img').forEach(im => { if (!im.complete) { im.classList.add('lz'); im.onload = im.onerror = () => im.classList.remove('lz'); } });
+}
+// ---------- Переходы между экранами ----------
+const TABS = ['home', 'list', 'feed', 'cart', 'me'];
+const depth = v => TABS.includes(v) ? 0 : 1;
+function kindOf(from, to) {
+  if (!from || from === to) return null;
+  if (depth(to) > depth(from)) return 'push';
+  if (depth(to) < depth(from)) return 'pop';
+  if (depth(to) === 1) return 'push';
+  return TABS.indexOf(to) > TABS.indexOf(from) ? 'next' : 'prev';
+}
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function transit(kind, paint) {
+  if (!kind || reduced() || !Element.prototype.animate) { paint(); return; }
+  const main = $('#main'); const y = window.scrollY;
+  document.querySelectorAll('.vghost').forEach(g => g.remove());
+  const g = document.createElement('div'); g.className = 'vghost';
+  const c = main.cloneNode(true); c.id = 'mainclone'; c.classList.remove('v'); c.style.transform = `translateY(${-y}px)`;
+  g.appendChild(c); document.body.appendChild(g);
+  paint();
+  const o = { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'both' };
+  let a, b;
+  if (kind === 'next' || kind === 'prev') {
+    const d = kind === 'next' ? 1 : -1;
+    a = g.animate([{ transform: 'translateX(0)' }, { transform: `translateX(${-d * 100}%)` }], o);
+    b = main.animate([{ transform: `translateX(${d * 100}%)` }, { transform: 'translateX(0)' }], o);
+  } else if (kind === 'push') {
+    g.style.zIndex = 1; main.style.zIndex = 2;
+    a = g.animate([{ transform: 'translateX(0)', opacity: 1 }, { transform: 'translateX(-28%)', opacity: .4 }], o);
+    b = main.animate([{ transform: 'translateX(100%)', boxShadow: '-20px 0 40px rgba(0,0,0,.45)' }, { transform: 'translateX(0)', boxShadow: '0 0 0 rgba(0,0,0,0)' }], o);
+  } else {   // pop: раздел сворачивается
+    a = g.animate([{ transform: 'scale(1) translateY(0)', opacity: 1, borderRadius: '0px' },
+                   { transform: 'scale(.86) translateY(6%)', opacity: 0, borderRadius: '36px' }], { ...o, duration: 460 });
+    b = main.animate([{ transform: 'scale(.96)', opacity: .4 }, { transform: 'scale(1)', opacity: 1 }], o);
+  }
+  const done = () => { g.remove(); main.style.zIndex = ''; b.cancel(); };
+  a.onfinish = done; setTimeout(() => { if (g.isConnected) done(); }, 900);
 }
 function updBadge(pop) {
   const n = cartCount(); const b = $('#badge'); b.textContent = n; b.style.display = n ? '' : 'none';
   if (pop) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
 }
-function go(v, opt = {}) { Object.assign(S, opt); S.view = v; history.pushState({ v, post: S.post }, '', '#' + (v === 'post' ? 'post-' + S.post : v)); render(); }
+function go(v, opt = {}) {
+  const from = S.view; Object.assign(S, opt); S.view = v;
+  history.pushState({ v, post: S.post }, '', '#' + (v === 'post' ? 'post-' + S.post : v));
+  let k = kindOf(from, v); if (from === 'post' && v === 'post') k = 'push';
+  transit(k, () => render('nav'));
+}
 function rerender() { const y = window.scrollY; render(false); window.scrollTo(0, y); }
 
 // ---------- Карта друга ----------
@@ -290,7 +343,7 @@ function openMonth(k) {
   openSheet(`<h2 class="disp">${MONTHS[k]}</h2>
     ${m.items.length ? `<p class="muted">${m.q} ${plural(m.q, 'бутылка', 'бутылки', 'бутылок')} на ${rub(m.s)}</p><div class="lines">${m.items.map(r => {
       const x = S.cat.find(c => c.a === r.a);
-      return `<div class="line">${x ? `<img src="${img(x.i)}" alt="" data-open="${x._i}">` : ''}<div class="ln"><div>${esc(r.n)}</div><small class="muted">${dt(r.d)} · ${esc(shopName({ description: r.sh }))}</small></div><b>×${r.q}</b></div>`;
+      return `<div class="line">${x ? `<img src="${pic(x)}" onerror="${PH}" alt="" data-open="${x._i}">` : ''}<div class="ln"><div>${esc(r.n)}</div><small class="muted">${dt(r.d)} · ${esc(shopName({ description: r.sh }))}</small></div><b>×${r.q}</b></div>`;
     }).join('')}</div>` : '<p class="muted">В этом месяце без покупок. Бывает.</p>'}`);
 }
 function openWrap() {
@@ -326,7 +379,7 @@ function card(x) {
   const inCart = S.cart[x.u];
   const off = x.pv && x.p > x.pv ? Math.round((1 - x.pv / x.p) * 100) : x.po && x.po > x.p ? Math.round((1 - x.p / x.po) * 100) : 0;
   return `<div class="card" data-open="${x._i}">
-    <div class="ci"><img loading="lazy" decoding="async" src="${img(x.i)}" alt="">${off >= 3 ? `<span class="off">−${off}%</span>` : ''}</div>
+    <div class="ci ${tint(x)}"><img loading="lazy" decoding="async" src="${pic(x)}" onerror="${PH}" alt="">${off >= 3 ? `<span class="off">−${off}%</span>` : ''}</div>
     <div class="cn">${esc(x.n)}</div>
     <div class="cd">${esc((x.d || []).join(' · '))}</div>
     ${price(x)}
@@ -337,30 +390,52 @@ function price(x, big = false) {
   if (x.pv) return `<div class="cp ${big ? 'big' : ''}"><b class="red">${rub(x.pv)}</b><span class="kc">по карте</span><span class="np">без карты ${rub(x.p)}</span></div>`;
   return `<div class="cp ${big ? 'big' : ''}"><b>${rub(x.p)}</b>${x.po ? `<s>${rub(x.po)}</s>` : ''}</div>`;
 }
-const PAL = ['p0', 'p1', 'p2', 'p3', 'p4'];
-function cover(a, k, cls = '', ex = false) {
-  return `<article class="cov ${PAL[k % PAL.length]} ${cls}" data-post="${a.id}">
-    <div><div class="ct">${esc(a.title)}</div>${ex && a.text ? `<div class="ex">${esc(a.text.replace(/\n+/g, ' '))}</div>` : ''}</div>
-    <div class="cm"><span>${dt(a.date)}</span><span>${a.min} мин</span></div></article>`;
+function tint(x) {
+  const c = (x.d || [])[0];
+  if (x.c === 'shampanskoe') return 't-sp';
+  if (c === 'Красное') return 't-red';
+  if (c === 'Белое' || c === 'Оранжевое') return 't-white';
+  if (c === 'Розовое') return 't-rose';
+  if (['viski', 'konyak', 'rom', 'liker', 'spirtnoy_napitok'].includes(x.c)) return 't-amber';
+  return 't-plum';
 }
+// ---------- Статьи ----------
+const ART_TAGS = ['Все', 'Сорта', 'История', 'О нас'];
+const SRC = (a, short) => `<div class="src"><span class="av">PW</span><span><b>Premium Wine</b>${short ? '' : ` · ${dt(a.date)}`}</span></div>`;
+function artCard(a, big) {
+  const sv = S.saved.includes(a.id);
+  return `<article class="acard ${big ? 'big' : ''}" data-post="${a.id}">
+    <div class="ph"><img loading="lazy" src="${a.img}" alt=""><span class="tg">${esc(a.tag)}</span></div>
+    ${SRC(a)}
+    <h3>${esc(a.title)}</h3><p>${esc(a.lead)}</p>
+    <div class="am"><span>${a.min} мин чтения</span><button class="${sv ? 'on' : ''}" data-save="${a.id}" aria-label="Сохранить">${ic('bookmark')}</button></div></article>`;
+}
+function artMini(a) {
+  return `<article class="amini" data-post="${a.id}"><img loading="lazy" src="${a.img}" alt="">
+    <div class="gl"><span class="rub">${esc(a.tag)}</span><b>${esc(a.title)}</b><small>${a.min} мин чтения</small></div></article>`;
+}
+const CAT_IMG = { vino: 1, shampanskoe: 1, viski: 1, konyak: 1, dzhin: 1, liker: 1, bezalkogolnaya_produktsiya: 1, gastronomiya: 1 };
 
 function vHome() {
   const u = S.user;
   const tiles = CATS.filter(([k]) => S.cat.some(x => x.c === k)).map(([k, t]) => {
     const n = S.cat.filter(x => x.c === k).length;
-    return `<button class="tile" data-cat="${k}"><b>${t}</b><small>${n} ${plural(n, 'позиция', 'позиции', 'позиций')}</small></button>`;
+    const lab = `<span class="tl"><b>${t}</b><small>${n}</small></span>`;
+    if (CAT_IMG[k]) return `<button class="tile" data-cat="${k}"><img loading="lazy" src="img/c/${k}.webp" alt="">${lab}</button>`;
+    const b = S.cat.find(x => x.c === k && x.b);
+    return `<button class="tile solid" data-cat="${k}">${b ? `<img class="bt" loading="lazy" src="b/${b.b}.webp" alt="">` : ''}${lab}</button>`;
   }).join('');
   const picks = S.cat.filter(x => (x.pv || x.po) && (x.c === 'vino' || x.c === 'shampanskoe')).slice(0, 12);
   return `
   <header class="top"><div class="hi">Привет${u?.name ? ', ' + esc(u.name.split(' ')[0]) : ''}<small>${u?.city ? 'Твой город: ' + esc(u.city) : 'Мир вкуса и Premium Wine'}</small></div>
     <button class="pill" data-go="shops">${ic('pin')} Винотеки</button></header>
   ${loyaltyCard()}
-  ${S.user ? `<button class="yr press" data-go="year"><span><b>Мой винный год</b><small>Календарь, итоги и что попробовать дальше</small></span>${ic('arrow')}</button>` : ''}
+  ${S.user ? `<button class="yr press" data-go="year"><span><b>Мой винный год</b><small>Календарь, итоги и что попробовать дальше</small></span>${ic('next')}</button>` : ''}
   <label class="search"><input id="q" type="search" placeholder="Найти вино, сорт, страну" value="${esc(S.q)}" enterkeyhint="search"></label>
-  ${S.feed.length ? `<section><h2 class="sec">Лента<button data-go="feed">Все статьи</button></h2>
-    <div class="frow">${S.feed.slice(0, 6).map((a, k) => cover(a, k)).join('')}</div></section>` : ''}
+  ${S.arts.length ? `<section><h2 class="sec">Статьи<button data-go="feed">Все ${ic('next')}</button></h2>
+    <div class="frow">${S.arts.slice(0, 6).map(artMini).join('')}</div></section>` : ''}
   <section><h2 class="sec">Каталог</h2><div class="tiles">${tiles}</div></section>
-  ${picks.length ? `<section><h2 class="sec">Дешевле по карте<button data-go="list" data-cat="">Весь каталог</button></h2><div class="row">${picks.map(card).join('')}</div></section>` : ''}
+  ${picks.length ? `<section><h2 class="sec">Дешевле по карте<button data-go="list" data-cat="">Весь каталог ${ic('next')}</button></h2><div class="row">${picks.map(card).join('')}</div></section>` : ''}
   <section class="note">Мы не продаём алкоголь онлайн. Заявка нужна, чтобы винотека проверила наличие и отложила товар для тебя. Купить и оплатить можно в самой винотеке, паспорт пригодится.</section>`;
 }
 
@@ -401,25 +476,41 @@ function vList() {
 }
 
 function vFeed() {
-  if (!S.feed.length) return `<h1 class="ttl">Лента</h1><div class="empty">Статьи скоро появятся.</div>`;
-  return `<h1 class="ttl">Лента</h1><p class="sub">Истории, подборки и разборы из нашего телеграм-канала</p>
-  <div class="feed">${S.feed.slice(0, S.flimit || 20).map((a, k) => cover(a, k, k === 0 ? 'big' : '', true)).join('')}</div>
-  ${S.feed.length > (S.flimit || 20) ? `<button class="btn ghost more" data-fmore>Показать ещё</button>` : ''}`;
+  const tag = S.atag || 'Все';
+  const list = S.arts.filter(a => tag === 'Все' || a.tag === tag || (tag === 'Сохранённые' && S.saved.includes(a.id)));
+  const tags = S.saved.length ? [...ART_TAGS, 'Сохранённые'] : ART_TAGS;
+  return `<h1 class="ttl">Статьи</h1><p class="sub">Мифы о сортах, история вина и как устроены наши винотеки</p>
+  <div class="chips">${tags.map(t => `<button class="chip ${t === tag ? 'on' : ''}" data-atag="${t}">${t}</button>`).join('')}</div>
+  <div class="feed">${list.map((a, k) => artCard(a, k === 0 && tag === 'Все')).join('') || '<div class="empty">Здесь пока пусто</div>'}</div>`;
 }
 function vPost() {
-  const k = S.feed.findIndex(a => String(a.id) === String(S.post));
-  const a = S.feed[k];
+  const k = S.arts.findIndex(a => a.id === S.post);
+  const a = S.arts[k];
   if (!a) return vFeed();
-  const paras = a.text.split('\n').filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('');
-  const next = S.feed.filter((_, j) => j !== k).slice(k, k + 3);
-  return `<div class="bar"><button class="back" data-go="feed" aria-label="Назад">${ic('back')}</button><span class="muted">Лента</span></div>
-  <div class="art">${cover(a, k)}
-    <div class="meta"><span>${dt(a.date)}</span><span>·</span><span>${a.min} мин чтения</span></div>
-    <div class="txt">${paras}</div>
-    <a class="link" href="${a.url}" target="_blank" rel="noopener">Открыть пост в Телеграме ${ic('arrow')}</a></div>
-  ${next.length ? `<h2 class="sec">Ещё почитать</h2><div class="feed">${next.map((b, j) => cover(b, k + j + 1, '', true)).join('')}</div>` : ''}`;
+  const sv = S.saved.includes(a.id);
+  let n = 0;
+  const body = a.blocks.map(b => {
+    if (b.t === 'h') { const m = b.x.match(/^(Миф \d+)\.\s*(.*)$/); return m ? `<h2><span class="n">${esc(m[1])}</span>${esc(m[2])}</h2>` : `<h2>${esc(b.x)}</h2>`; }
+    if (b.t === 'p') return `<p>${esc(b.x)}</p>`;
+    if (b.t === 'ul') return `<ul>${b.li.map(l => `<li>${esc(l)}</li>`).join('')}</ul>`;
+    if (b.t === 'box') return `<div class="box"><h4>${esc(b.h)}</h4><ul>${b.li.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div>`;
+    if (b.t === 'img') return `<figure><img loading="lazy" src="${b.src}" alt=""></figure>`;
+    return '';
+  });
+  // последний абзац как вывод курсивом
+  const li = a.blocks.map(b => b.t).lastIndexOf('p');
+  if (li === a.blocks.length - 1) body[li] = `<p class="end">${esc(a.blocks[li].x)}</p>`;
+  const more = S.arts.filter(x => x.id !== a.id && x.tag === a.tag).concat(S.arts.filter(x => x.tag !== a.tag)).slice(0, 3);
+  return `<div class="apage">
+    <div class="ahero"><img src="${a.img}" alt=""><div class="tb"><button class="gbtn" data-go="feed" aria-label="Назад">${ic('back')}</button>
+      <span style="display:flex;gap:8px"><button class="gbtn ${sv ? 'on' : ''}" data-save="${a.id}" aria-label="Сохранить">${ic('bookmark')}</button><button class="gbtn" data-share="${a.id}" aria-label="Поделиться">${ic('share')}</button></span></div></div>
+    <div class="abody"><span class="rub">${esc(a.tag)} · ${a.min} мин чтения</span>
+      <h1>${esc(a.title)}</h1>${SRC(a)}
+      <p class="lead">${esc(a.lead)}</p>${body.join('')}
+      <div class="aact"><button class="btn ${sv ? 'light' : 'ghost'} grow" data-save="${a.id}">${ic('bookmark')} ${sv ? 'Сохранено' : 'Сохранить'}</button><button class="btn ghost grow" data-share="${a.id}">${ic('share')} Поделиться</button></div>
+      <h2 class="sec">Читайте также</h2><div class="feed">${more.map(x => artCard(x)).join('')}</div>
+    </div></div>`;
 }
-
 function shopOpts(sel, city) {
   const list = S.shops.filter(s => !city || cityOf(s) === city);
   return list.map(s => `<label class="shop ${String(sel) === String(s.id) ? 'on' : ''}"><input type="radio" name="shop" value="${s.id}" ${String(sel) === String(s.id) ? 'checked' : ''}>
@@ -433,7 +524,7 @@ function vCart() {
   const u = S.user || {}; const city = S.ckCity || u.city || ''; const shop = S.ckShop || u.shopId || '';
   return `<h1 class="ttl">Заявка</h1>
   <div class="lines">${items.map(([x, q]) => `<div class="line">
-    <img src="${img(x.i)}" alt="" data-open="${x._i}"><div class="ln"><div>${esc(x.n)}</div><b>${rub(x.p)}</b>${x.pv ? ` <span class="kc">${rub(x.pv)} по карте</span>` : ''}</div>
+    <img src="${pic(x)}" onerror="${PH}" alt="" data-open="${x._i}"><div class="ln"><div>${esc(x.n)}</div><b>${rub(x.p)}</b>${x.pv ? ` <span class="kc">${rub(x.pv)} по карте</span>` : ''}</div>
     <div class="qty"><button data-q="${x._i}" data-d="-1" aria-label="Меньше">−</button><span>${q}</span><button data-q="${x._i}" data-d="1" aria-label="Больше">+</button></div></div>`).join('')}</div>
   <div class="sum">Примерно <b>${rub(cartSum())}</b>${cartSumCard() < cartSum() ? `<span class="kc2">по карте друга ${rub(cartSumCard())}</span>` : ''}<small>Точную цену и наличие подтвердит винотека${cardCode() ? '. Карту покажешь на кассе' : ''}</small></div>
   <form id="ck" class="form">
@@ -555,7 +646,7 @@ function openProduct(i) {
   const rows = [['Страна', x.co], ['Регион', x.rg], ['Сорт винограда', x.gr], ['Вкус', x.tt], ['Подходит к', x.pa], ['Объём', vol(x.n)], ['Артикул', x.a]].filter(r => r[1]);
   const desc = (x.ds || '').split('\n').filter(Boolean).map(p => { const m = p.match(/^([^:]{2,40}):\s*(.*)$/); return m ? `<p><b>${esc(m[1])}.</b> ${esc(m[2])}</p>` : `<p>${esc(p)}</p>`; }).join('');
   const fav = S.fav.includes(x.u);
-  openSheet(`<div class="si"><img src="${img(x.bi || x.i)}" alt=""></div>
+  openSheet(`<div class="si ${tint(x)}"><img src="${pic(x)}" onerror="${PH}" alt=""></div>
     <div class="sc">${esc(CAT_NAME[x.c] || '')}${x.d?.length ? ' · ' + esc(x.d.join(' · ')) : ''}</div>
     <h2>${esc(x.n)}</h2>
     ${price(x, true)}
@@ -644,7 +735,7 @@ function fallbackBtns(o) {
 
 // ---------- События ----------
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-add],[data-open],[data-cat],[data-go],[data-q],[data-fav],[data-close],[data-more],[data-fmore],[data-repeat],[data-logout],[data-myshop],[data-install],[data-card],[data-qrclose],[data-upqr],[data-uncard],[data-post],[data-href],[data-month],[data-wrap],[data-retry],#sheetwrap');
+  const t = e.target.closest('[data-add],[data-open],[data-cat],[data-go],[data-q],[data-fav],[data-close],[data-more],[data-fmore],[data-repeat],[data-logout],[data-myshop],[data-install],[data-card],[data-qrclose],[data-upqr],[data-uncard],[data-post],[data-href],[data-month],[data-wrap],[data-retry],[data-save],[data-share],[data-atag],#sheetwrap');
   if (!t) return;
   if (t.id === 'sheetwrap') { if (e.target === t) closeSheet(); return; }
   const ds = t.dataset;
@@ -657,6 +748,10 @@ document.addEventListener('click', e => {
   if (ds.qrclose != null) { $('#qrfull').classList.remove('on'); return; }
   if (ds.upqr != null) { $('#qrfile').click(); return; }
   if (ds.uncard != null) { if (confirm('Отвязать карту от приложения? Сама карта и скидка останутся.')) { S.card = null; save(); closeSheet(); render(); } return; }
+  if (ds.save != null) { e.stopPropagation(); const on = !S.saved.includes(ds.save); S.saved = on ? [ds.save, ...S.saved] : S.saved.filter(x => x !== ds.save); save(); toast(on ? 'Статья сохранена' : 'Убрали из сохранённых'); rerender(); return; }
+  if (ds.share != null) { const a = S.arts.find(x => x.id === ds.share); const url = location.href.split('#')[0] + '#post-' + ds.share;
+    if (navigator.share) navigator.share({ title: a?.title, url }).catch(() => {}); else { navigator.clipboard?.writeText(url); toast('Ссылка скопирована'); } return; }
+  if (ds.atag != null) { S.atag = ds.atag; rerender(); return; }
   if (ds.post != null) { go('post', { post: ds.post }); return; }
   if (ds.retry != null) { const o = S.orders.find(x => x.no === ds.retry); if (!o) return; if (navigator.onLine === false) { toast('Интернета пока нет. Отправим, как только появится'); addEventListener('online', () => deliver(o), { once: true }); } else deliver(o); return; }
   if (ds.month != null) { openMonth(+ds.month); return; }
@@ -664,7 +759,6 @@ document.addEventListener('click', e => {
   if (ds.href) { window.open(ds.href, ds.href.startsWith('tel:') ? '_self' : '_blank', 'noopener'); return; }
   if (ds.cat != null) { S.catSel = ds.cat || null; S.filters = { color: '', sugar: '', country: '' }; S.limit = 60; go('list'); return; }
   if (ds.more != null) { S.limit = (S.limit || 60) + 60; rerender(); return; }
-  if (ds.fmore != null) { S.flimit = (S.flimit || 20) + 20; rerender(); return; }
   if (ds.repeat != null) { const o = S.orders[+ds.repeat]; o.items.forEach(it => { if (S.byU[it.u]) S.cart[it.u] = it.q; }); S.ckShop = o.shopId; save(); go('cart'); return; }
   if (ds.logout != null) { if (confirm('Выйти из кабинета? История заявок на этом телефоне сохранится.')) { S.user = null; save(); render(); } return; }
   if (ds.myshop != null) { S.user.shopId = ds.myshop; S.user.city = cityOf(S.shops.find(s => String(s.id) === ds.myshop)); save(); toast('Запомнили твою винотеку'); rerender(); return; }
@@ -706,7 +800,7 @@ document.addEventListener('submit', e => {
 window.addEventListener('popstate', ev => {
   if ($('#qrfull').classList.contains('on')) { $('#qrfull').classList.remove('on'); }
   if (S.sheet != null || $('#sheetwrap').classList.contains('on')) { closeSheet(); }
-  S.view = ev.state?.v || 'home'; S.post = ev.state?.post; render();
+  const from = S.view; S.view = ev.state?.v || 'home'; S.post = ev.state?.post; transit(kindOf(from, S.view) || (from === 'post' ? 'pop' : null), () => render('nav'));
 });
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.deferredPrompt = e; if (S.view === 'me') rerender(); });
 
@@ -715,7 +809,7 @@ function ageGate() {
   if (LS.get('age', false)) return Promise.resolve();
   return new Promise(res => {
     const d = document.createElement('div'); d.className = 'gate';
-    d.innerHTML = `<div><img src="logo.svg" alt="Мир вкуса"><h2>Тебе уже есть 18?</h2><p>Здесь про вино и крепкое, поэтому спрашиваем один раз.</p>
+    d.innerHTML = `<div><div class="wm">МИР ВКУСА</div><h2>Тебе уже есть 18?</h2><p>Здесь про вино и крепкое, поэтому спрашиваем один раз.</p>
     <button class="btn" id="y">Да, есть</button><button class="btn ghost" id="n">Нет</button></div>`;
     document.body.appendChild(d);
     d.querySelector('#y').onclick = () => { LS.set('age', true); d.remove(); res(); };
@@ -728,7 +822,7 @@ function ageGate() {
   const h = location.hash.slice(1);
   if (h.startsWith('post-')) { S.view = 'post'; S.post = h.slice(5); }
   else S.view = VIEWS[h] && h !== 'done' ? h : 'home';
-  history.replaceState({ v: S.view, post: S.post }, '', '#' + (S.view === 'post' ? 'post-' + S.post : S.view)); render();
+  history.replaceState({ v: S.view, post: S.post }, '', '#' + (S.view === 'post' ? 'post-' + S.post : S.view)); render('v');
   S.orders.forEach(o => { if (o.status === 'sending' || o.status === 'failed') { o.status = 'sent'; delete o.msg; } }); save();
   if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.MV_DATA) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
