@@ -164,7 +164,7 @@ function transit(kind, paint) {
     a = g.animate([{ transform: 'translateX(0)' }, { transform: `translateX(${-d * 100}%)` }], o);
     b = main.animate([{ transform: `translateX(${d * 100}%)` }, { transform: 'translateX(0)' }], o);
   } else if (kind === 'push') {
-    g.style.zIndex = 1; main.style.zIndex = 2;
+    g.style.zIndex = 1; main.style.zIndex = 2; main.style.background = 'var(--bg)';
     a = g.animate([{ transform: 'translateX(0)', opacity: 1 }, { transform: 'translateX(-28%)', opacity: .4 }], o);
     b = main.animate([{ transform: 'translateX(100%)', boxShadow: '-20px 0 40px rgba(0,0,0,.45)' }, { transform: 'translateX(0)', boxShadow: '0 0 0 rgba(0,0,0,0)' }], o);
   } else {   // pop: раздел сворачивается
@@ -172,7 +172,7 @@ function transit(kind, paint) {
                    { transform: 'scale(.86) translateY(6%)', opacity: 0, borderRadius: '36px' }], { ...o, duration: 460 });
     b = main.animate([{ transform: 'scale(.96)', opacity: .4 }, { transform: 'scale(1)', opacity: 1 }], o);
   }
-  const done = () => { g.remove(); main.style.zIndex = ''; b.cancel(); };
+  const done = () => { g.remove(); main.style.zIndex = ''; main.style.background = ''; b.cancel(); };
   a.onfinish = done; setTimeout(() => { if (g.isConnected) done(); }, 900);
 }
 function updBadge(pop) {
